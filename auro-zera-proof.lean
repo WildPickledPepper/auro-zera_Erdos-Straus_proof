@@ -2829,6 +2829,77 @@ theorem offset_branches_iff_square_divisors {p r x : ℕ}
     obtain ⟨u, v, a, hu, hv, _, huv, hx', hd'⟩ := square_divisor_normal_form hx0 hd hsq
     exact ⟨u, v, hu, hv, huv, ⟨a, by rw [hx']; ring⟩, (translate hx' hd').mpr h⟩
 
+/-- **Same-offset equivalence without coprimality of the two divisors.**
+For `0 < r < p`, `p` prime and `4*x = p + r`, the square-divisor witness
+`∃ d > 0, d ∣ x^2, (r ∣ x+d ∨ r ∣ 4*d+1)` is equivalent to a pair of
+divisors `e, f` of `x` satisfying the same congruence, with **no** coprimality
+assumption on `e, f` and **no** primality assumption on `r`. The only
+cancellation used is `r.Coprime x`, which follows from `p` prime and `r < p`.
+
+The forward direction normalizes `d` as `a*u^2` and takes `e = u`, `f = v`.
+For the reverse direction, `d = e * (x/f)`; then `x+d = (x/f)*(e+f)` and
+`f*(4*d+1) = p*e+f+r*e`, so coprimality of `f` with `r` removes the factor.
+This is a conditional equivalence at fixed `(p,r,x)`; it does **not** prove
+the existence of such divisors or any unconditional Erdős–Straus statement. -/
+theorem offset_branches_iff_x_divisors {p r x : ℕ}
+    (hp : p.Prime) (hp4 : p % 4 = 1) (hr : 0 < r) (hrp : r < p)
+    (hx : 4 * x = p + r) :
+    (∃ d : ℕ, 0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1)) ↔
+    (∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e ∣ x ∧ f ∣ x ∧
+      (r ∣ e + f ∨ r ∣ p * e + f)) := by
+  have hx0 : 0 < x := by
+    have hp2 := hp.two_le
+    omega
+  have hcx : r.Coprime x :=
+    (offset_coprime hp hp4 hr (by omega) hx).of_dvd_right (Nat.dvd_mul_left x p)
+  constructor
+  · rintro ⟨d, hd, hsq, hbranch⟩
+    obtain ⟨u, v, hu, hv, _, hprod, hsum⟩ :=
+      (offset_branches_iff_square_divisors hx hx0 hcx).mpr ⟨d, hd, hsq, hbranch⟩
+    exact ⟨u, v, hu, hv, (Nat.dvd_mul_right u v).trans hprod,
+      (Nat.dvd_mul_left v u).trans hprod, hsum⟩
+  · rintro ⟨e, f, he0, hf0, he, hf, hsum | hsum⟩
+    · let q := x / f
+      have hfq : f * q = x := Nat.mul_div_cancel' hf
+      have hq0 : 0 < q := by
+        rcases Nat.eq_zero_or_pos q with hq | hq
+        · rw [hq, mul_zero] at hfq
+          omega
+        · exact hq
+      have hqx : q ∣ x := ⟨f, by rw [mul_comm, hfq]⟩
+      have hdvd : e * q ∣ x ^ 2 := by
+        rw [pow_two]
+        exact Nat.mul_dvd_mul he hqx
+      have hxd : x + e * q = q * (e + f) := by
+        rw [← hfq]
+        ring
+      refine ⟨e * q, Nat.mul_pos he0 hq0, hdvd, Or.inl ?_⟩
+      rw [hxd]
+      exact Dvd.dvd.mul_left hsum q
+    · let q := x / f
+      have hfq : f * q = x := Nat.mul_div_cancel' hf
+      have hq0 : 0 < q := by
+        rcases Nat.eq_zero_or_pos q with hq | hq
+        · rw [hq, mul_zero] at hfq
+          omega
+        · exact hq
+      have hqx : q ∣ x := ⟨f, by rw [mul_comm, hfq]⟩
+      have hdvd : e * q ∣ x ^ 2 := by
+        rw [pow_two]
+        exact Nat.mul_dvd_mul he hqx
+      have hfr : r.Coprime f := hcx.of_dvd_right hf
+      have hxq : 4 * (f * q) = p + r := by rw [hfq]; exact hx
+      have hkey : f * (4 * (e * q) + 1) = (p * e + f) + r * e := by
+        calc
+          f * (4 * (e * q) + 1) = e * (4 * (f * q)) + f := by ring
+          _ = e * (p + r) + f := by rw [hxq]
+          _ = (p * e + f) + r * e := by ring
+      have hdiv : r ∣ f * (4 * (e * q) + 1) := by
+        rw [hkey]
+        exact Nat.dvd_add hsum (Nat.dvd_mul_right r e)
+      refine ⟨e * q, Nat.mul_pos he0 hq0, hdvd, Or.inr ?_⟩
+      exact hfr.dvd_of_dvd_mul_left hdiv
+
 /-- A complete short-offset test that never factors a product containing `p`. -/
 theorem ES_iff_short_offset_branches {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
     ES p ↔ ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
@@ -3403,6 +3474,38 @@ theorem erdos_242_iff_rigid_remaining_after_block :
   by_cases hl : p < 120120
   · exact ES_prime_lt_120120 hp.1 hl
   · exact h p hp hm (by omega)
+
+/-- **Exact end-to-end bridge for the remaining block.** The original
+`erdos_242` statement is equivalent to the same-offset `e,f` divisor criterion
+on every certified remaining rigid prime. This is only a reformulation of the
+conditional remaining target: it supplies **no** unconditional proof and still
+requires the unresolved coverage of `remaining120120`. -/
+theorem erdos_242_iff_rigid_remaining_after_block_divisors :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 120120 ∈ remaining120120 → 120120 ≤ p →
+        ∃ r x e f : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+          0 < e ∧ 0 < f ∧ e ∣ x ∧ f ∣ x ∧
+            (r ∣ e + f ∨ r ∣ p * e + f)) := by
+  rw [erdos_242_iff_rigid_remaining_after_block]
+  constructor
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by
+      rcases hp.2.2.1 with hm4 | hm4 | hm4 | hm4 | hm4 | hm4 <;> omega
+    obtain ⟨r, x, d, hr, hrp, hx, hd, hsq, hbr⟩ :=
+      (ES_iff_short_offset_branches hp.1 hp4).mp (h p hp hm hge)
+    obtain ⟨e, f, he, hf, hex, hfx, hbr'⟩ :=
+      (offset_branches_iff_x_divisors hp.1 hp4 hr hrp hx).mp ⟨d, hd, hsq, hbr⟩
+    exact ⟨r, x, e, f, hr, hrp, hx, he, hf, hex, hfx, hbr'⟩
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by
+      rcases hp.2.2.1 with hm4 | hm4 | hm4 | hm4 | hm4 | hm4 <;> omega
+    obtain ⟨r, x, e, f, hr, hrp, hx, he, hf, hex, hfx, hbr⟩ := h p hp hm hge
+    obtain ⟨d, hd, hsq, hbr'⟩ :=
+      (offset_branches_iff_x_divisors hp.1 hp4 hr hrp hx).mpr
+        ⟨e, f, he, hf, hex, hfx, hbr⟩
+    exact (ES_iff_short_offset_branches hp.1 hp4).mpr
+      ⟨r, x, d, hr, hrp, hx, hd, hsq, hbr'⟩
 
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
@@ -4085,6 +4188,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms modulator_two_needed_for_409
 #print axioms erdos_242_iff_rigid_dual_divisor
 #print axioms offset_branches_iff_square_divisors
+#print axioms offset_branches_iff_x_divisors
 #print axioms offset55_only_unweighted_2521
 #print axioms offset87_only_weighted_2521
 #print axioms erdos_242_iff_rigid_short_offset_branches
@@ -4099,6 +4203,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms product_false_positive_5569_offset55
 #print axioms erdos_242_lt_120120
 #print axioms erdos_242_iff_rigid_remaining_after_block
+#print axioms erdos_242_iff_rigid_remaining_after_block_divisors
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
