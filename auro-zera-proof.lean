@@ -1538,6 +1538,216 @@ theorem not_ED1_20161_offset11 :
   obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow h41).mp hf
   interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at h11
 
+/-- A shift witness gives an ED1 witness whose divisor divides `x` itself. -/
+theorem ed1_of_shift {p a q : ℕ} (hp4 : p % 4 = 1) (ha : 0 < a)
+    (hq : q ∣ p + 4 * a) (hres : q % (4 * a) = 4 * a - 1) :
+    ∃ r d : ℕ, r % 4 = 3 ∧ d ∣ (p + r) / 4 ∧ r ∣ d + 1 := by
+  obtain ⟨r, hr⟩ := hq
+  let t := q / (4 * a) + 1
+  have ht : q + 1 = 4 * a * t := by
+    have hdiv := Nat.mod_add_div q (4 * a)
+    rw [hres] at hdiv
+    have hmul : 4 * a * t = 4 * a * (q / (4 * a)) + 4 * a := by dsimp [t]; ring
+    omega
+  have ht' : q + 1 = 4 * (a * t) := by simpa [mul_assoc] using ht
+  have hq4 : q % 4 = 3 := by omega
+  have hm := congrArg (fun n : ℕ => n % 4) hr
+  have hp44 : (p + 4 * a) % 4 = 1 := by omega
+  change (p + 4 * a) % 4 = (q * r) % 4 at hm
+  rw [hp44, Nat.mul_mod q r 4, hq4] at hm
+  have hr3 : r % 4 = 3 := by omega
+  have htp : 0 < t := Nat.zero_lt_succ (q / (4 * a))
+  have hrt : 0 < r * t := Nat.mul_pos (by omega) htp
+  let d := r * t - 1
+  have hd : d + 1 = r * t := by dsimp [d]; omega
+  have hfour : 4 * (a * d) = p + r := by
+    have he : 4 * (a * d) + 4 * a = p + 4 * a + r := by
+      calc
+        4 * (a * d) + 4 * a = 4 * a * (d + 1) := by ring
+        _ = (q + 1) * r := by rw [hd, ht]; ring
+        _ = p + 4 * a + r := by rw [hr]; ring
+    omega
+  exact ⟨r, d, hr3, ⟨a, by rw [← hfour]; simp [Nat.mul_comm a d]⟩, ⟨t, hd⟩⟩
+
+/-- The ED1 offset has a quadratic upper bound. For offsets larger than `p+1`,
+the complementary factor `l` is small and the offset divides `p^2 + 4*l`. -/
+theorem ed1_offset_bounds {p r d : ℕ} (hp : 3 ≤ p) (hp4 : p % 4 = 1)
+    (hr4 : r % 4 = 3) (hd : d ∣ p * ((p + r) / 4)) (hrd : r ∣ d + 1) :
+    0 < d ∧ d ≤ p * ((p + r) / 4) ∧ 3 * r ≤ p * p + 2 * p ∧
+      (p + 1 < r → ∃ l : ℕ, 0 < l ∧ 4 * l ≤ 2 * p ∧
+        p * ((p + r) / 4) = d * l ∧ r ∣ p * p + 4 * l) := by
+  let x := (p + r) / 4
+  have hx : 4 * x = p + r := by dsimp [x]; omega
+  have hxp : 0 < x := by omega
+  have hprod : 0 < p * x := Nat.mul_pos (by omega) hxp
+  obtain ⟨l, hl⟩ := hd
+  obtain ⟨m, hm⟩ := hrd
+  change p * x = d * l at hl
+  have hdpos : 0 < d := Nat.pos_of_ne_zero (fun h => hprod.ne' (hl.trans (by simp [h])))
+  have hlpos : 0 < l := Nat.pos_of_ne_zero (fun h => hprod.ne' (hl.trans (by simp [h])))
+  have hmpos : 0 < m :=
+    Nat.pos_of_ne_zero (fun h => Nat.succ_ne_zero d (hm.trans (by simp [h])))
+  have hle : d ≤ p * x := Nat.le_of_dvd hprod ⟨l, hl⟩
+  have hsmall (hbig : p + 1 < r) : 4 * l ≤ 2 * p := by
+    have hmul := Nat.mul_le_mul_left r (show 1 ≤ m by omega)
+    have hrdle : r ≤ d + 1 := by simpa [← hm] using hmul
+    have ht : p + r ≤ 2 * d := by omega
+    have hcancel : d * (4 * l) ≤ d * (2 * p) := by
+      calc
+        d * (4 * l) = 4 * (p * x) := by rw [hl]; ring
+        _ = p * (p + r) := by rw [← hx]; ring
+        _ ≤ p * (2 * d) := Nat.mul_le_mul_left p ht
+        _ = d * (2 * p) := by ring
+    exact Nat.le_of_mul_le_mul_left hcancel hdpos
+  have hid : r * (4 * (l * m)) = r * p + (p * p + 4 * l) := by
+    calc
+      r * (4 * (l * m)) = 4 * l * (r * m) := by ring
+      _ = 4 * (p * x) + 4 * l := by rw [← hm, hl]; ring
+      _ = r * p + (p * p + 4 * l) := by
+        calc
+          4 * (p * x) + 4 * l = p * (4 * x) + 4 * l := by ring
+          _ = _ := by rw [hx]; ring
+  have hlt : p < 4 * (l * m) := by
+    apply Nat.lt_of_mul_lt_mul_left (a := r)
+    rw [hid]
+    omega
+  have hgap : p + 3 ≤ 4 * (l * m) := by omega
+  have hmul := Nat.mul_le_mul_left r hgap
+  have hupper : 3 * r ≤ p * p + 4 * l := by
+    rw [hid, Nat.mul_add] at hmul
+    have hh : r * 3 = 3 * r := Nat.mul_comm _ _
+    omega
+  have hdv : r ∣ p * p + 4 * l := by
+    exact (Nat.dvd_add_iff_right (Nat.dvd_mul_right r p)).mpr
+      (hid ▸ Nat.dvd_mul_right r (4 * (l * m)))
+  refine ⟨hdpos, hle, ?_, fun hbig => ⟨l, hlpos, hsmall hbig, hl, hdv⟩⟩
+  by_cases hbig : p + 1 < r
+  · have := hsmall hbig
+    omega
+  · have hpp := Nat.mul_le_mul_right p hp
+    have hnorm : 3 * p = p * 3 := Nat.mul_comm _ _
+    omega
+
+private theorem exact_pair_denominator {p k e : ℕ} (hk : 0 < k) (he : 0 < e)
+    (hd : e ∣ p + k) (hm : ((p + k) / e) % 4 = 3)
+    (hcond : (e * (((p + k) / e) + 1)) % (4 * k) = 0) :
+    ∃ x : ℕ, 0 < x ∧ 4 * x = p + k + e ∧ k ∣ x ∧ e ∣ x := by
+  let m := (p + k) / e
+  have hem : e * m = p + k := Nat.mul_div_cancel' hd
+  obtain ⟨j, hj⟩ : 4 ∣ m + 1 := by change m % 4 = 3 at hm; omega
+  obtain ⟨w, hw⟩ : 4 * k ∣ e * (m + 1) := Nat.dvd_of_mod_eq_zero hcond
+  have hx : 4 * (e * j) = p + k + e := by
+    calc
+      4 * (e * j) = e * (m + 1) := by rw [hj]; ring
+      _ = p + k + e := by rw [Nat.mul_succ, hem]
+  have hx' : 4 * (k * w) = p + k + e := by
+    calc
+      4 * (k * w) = e * (m + 1) := by rw [hw]; ring
+      _ = p + k + e := by rw [Nat.mul_succ, hem]
+  have hxp : 0 < e * j := by omega
+  have hkd : k ∣ e * j := ⟨w, by omega⟩
+  exact ⟨e * j, hxp, hx, hkd, Nat.dvd_mul_right e j⟩
+
+/-- The exact-pair branch need never search beyond `k+e = p`. -/
+theorem exact_pair_bound {p k e : ℕ} (hk : 0 < k) (he : 0 < e)
+    (hd : e ∣ p + k) (hm : ((p + k) / e) % 4 = 3)
+    (hcond : (e * (((p + k) / e) + 1)) % (4 * k) = 0) : k + e ≤ p := by
+  obtain ⟨x, hxp, hx, hkd, hed⟩ := exact_pair_denominator hk he hd hm hcond
+  have hkl := Nat.le_of_dvd hxp hkd
+  have hel := Nat.le_of_dvd hxp hed
+  omega
+
+/-- The exact-pair branch is an equation in three positive integers. For fixed
+`a` it can be checked by factoring `4*a*p+1`, not by searching two indices. -/
+theorem exact_pair_iff_factorized {p k e : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hk : 0 < k) (he : 0 < e) :
+    (e ∣ p + k ∧ e % 4 = (3 + 4 - k % 4) % 4 ∧ ((p + k) / e) % 4 = 3 ∧
+      (e * (((p + k) / e) + 1)) % (4 * k) = 0) ↔
+      ∃ a : ℕ, 0 < a ∧ (4 * a * k - 1) * (4 * a * e - 1) = 4 * a * p + 1 := by
+  constructor
+  · rintro ⟨hd, _, hm, hcond⟩
+    obtain ⟨x, hxp, hx, hkd, hed⟩ := exact_pair_denominator hk he hd hm hcond
+    have hbound := exact_pair_bound hk he hd hm hcond
+    have hcop : k.Coprime e := by
+      apply Nat.coprime_of_dvd
+      intro q hq hqk hqe
+      have hqp := (Nat.dvd_add_iff_left hqk).mpr (hqe.trans hd)
+      have heq := (Nat.prime_dvd_prime_iff_eq hq hp).mp hqp
+      have hle := Nat.le_of_dvd hk hqk
+      omega
+    obtain ⟨a, ha⟩ : k * e ∣ x := hcop.lcm_eq_mul ▸ Nat.lcm_dvd hkd hed
+    have hapos : 0 < a := Nat.pos_of_ne_zero (fun h => hxp.ne' (ha.trans (by simp [h])))
+    have hak : 1 ≤ 4 * a * k := Nat.mul_pos (Nat.mul_pos (by decide) hapos) hk
+    have hae : 1 ≤ 4 * a * e := Nat.mul_pos (Nat.mul_pos (by decide) hapos) he
+    have hpx : 4 * a * k * e = p + k + e := by rw [ha] at hx; linear_combination hx
+    refine ⟨a, hapos, ?_⟩
+    zify [hak, hae] at hpx ⊢
+    linear_combination (4 * (a : ℤ)) * hpx
+  · rintro ⟨a, ha, hfac⟩
+    have hak : 1 ≤ 4 * a * k := Nat.mul_pos (Nat.mul_pos (by decide) ha) hk
+    have hae : 1 ≤ 4 * a * e := Nat.mul_pos (Nat.mul_pos (by decide) ha) he
+    have hpx : 4 * a * k * e = p + k + e := by
+      have hpx' : (4 * a : ℤ) * (4 * a * k * e - (p + k + e)) = 0 := by
+        zify [hak, hae] at hfac
+        linear_combination hfac
+      have haZ : (0 : ℤ) < a := by exact_mod_cast ha
+      have h4a : (4 * a : ℤ) ≠ 0 := by positivity
+      have hEq := sub_eq_zero.mp ((mul_eq_zero.mp hpx').resolve_left h4a)
+      exact_mod_cast hEq
+    let m := 4 * a * k - 1
+    have hm1 : m + 1 = 4 * (a * k) := by
+      dsimp [m]
+      rw [Nat.mul_assoc] at hak ⊢
+      omega
+    have hem : e * m = p + k := by
+      have h : e * (m + 1) = p + k + e := by rw [hm1]; linear_combination hpx
+      rw [Nat.mul_succ] at h
+      omega
+    have hed : e ∣ p + k := ⟨m, hem.symm⟩
+    have hq : (p + k) / e = m :=
+      Nat.eq_of_mul_eq_mul_left he ((Nat.mul_div_cancel' hed).trans hem.symm)
+    refine ⟨hed, ?_, by rw [hq]; omega, ?_⟩
+    · have h : 4 * (a * k * e) = p + k + e := by linear_combination hpx
+      omega
+    · rw [hq, hm1]
+      apply Nat.mod_eq_zero_of_dvd
+      exact ⟨a * e, by ring⟩
+
+/-- Equivalent finite tests for rigidity; the unbounded shift clause is
+redundant because it is a special case of ED1. -/
+theorem rigidPrime_iff_bounded (p : ℕ) :
+    RigidPrime p ↔
+      p.Prime ∧ p ≠ 2521 ∧
+      (p % 840 = 1 ∨ p % 840 = 121 ∨ p % 840 = 169 ∨
+        p % 840 = 289 ∨ p % 840 = 361 ∨ p % 840 = 529) ∧
+      (¬ ∃ r d : ℕ, r % 4 = 3 ∧ 3 * r ≤ p * p + 2 * p ∧
+        0 < d ∧ d ≤ p * ((p + r) / 4) ∧ d ∣ p * ((p + r) / 4) ∧ r ∣ d + 1) ∧
+      (¬ ∃ k e : ℕ, 0 < k ∧ 0 < e ∧ k + e ≤ p ∧ e ∣ p + k ∧
+        e % 4 = (3 + 4 - k % 4) % 4 ∧ ((p + k) / e) % 4 = 3 ∧
+        (e * (((p + k) / e) + 1)) % (4 * k) = 0) := by
+  constructor
+  · rintro ⟨hp, hsp, h840, _, hed, hke⟩
+    refine ⟨hp, hsp, h840, ?_, ?_⟩
+    · rintro ⟨r, d, hr, _, _, _, hd, hrd⟩
+      exact hed r d hr hd hrd
+    · rintro ⟨k, e, hk, he, _, hd, he4, hm, hc⟩
+      exact hke k e hk he hd he4 hm hc
+  · rintro ⟨hp, hsp, h840, hed, hke⟩
+    have hp2 := hp.two_le
+    have hp4 : p % 4 = 1 := by rcases h840 with h | h | h | h | h | h <;> omega
+    have hp3 : 3 ≤ p := by omega
+    have he1 (r d : ℕ) (hr : r % 4 = 3) (hd : d ∣ p * ((p + r) / 4)) :
+        ¬ r ∣ d + 1 := by
+      intro hrd
+      obtain ⟨hd0, hdl, hrl, _⟩ := ed1_offset_bounds hp3 hp4 hr hd hrd
+      exact hed ⟨r, d, hr, hrl, hd0, hdl, hd, hrd⟩
+    refine ⟨hp, hsp, h840, ?_, he1, ?_⟩
+    · intro a q ha hq hres
+      obtain ⟨r, d, hr, hd, hrd⟩ := ed1_of_shift hp4 ha hq hres
+      exact he1 r d hr (Dvd.dvd.mul_left hd p) hrd
+    · intro k e hk he hd he4 hm hc
+      exact hke ⟨k, e, hk, he, exact_pair_bound hk he hd hm hc, hd, he4, hm, hc⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -1546,6 +1756,8 @@ theorem not_ED1_20161_offset11 :
 #print axioms ES_iff_singleFactor
 #print axioms ES_factor_residue_one_progression
 #print axioms not_ED1_20161_offset11
+#print axioms rigidPrime_iff_bounded
+#print axioms exact_pair_iff_factorized
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
