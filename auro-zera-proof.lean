@@ -2046,6 +2046,358 @@ theorem rigidPrime_iff_bounded (p : ℕ) :
     · intro k e hk he hd he4 hm hc
       exact hke ⟨k, e, hk, he, exact_pair_bound hk he hd hm hc, hd, he4, hm, hc⟩
 
+private theorem ed1_of_shift_short {p a q : ℕ} (hp : 3 ≤ p) (hp4 : p % 4 = 1)
+    (ha : 0 < a) (h8 : 8 * a ≤ p + 3)
+    (hq : q ∣ p + 4 * a) (hres : q % (4 * a) = 4 * a - 1) :
+    ∃ r d : ℕ, r % 4 = 3 ∧ r < p ∧ d ∣ p * ((p + r) / 4) ∧ r ∣ d + 1 := by
+  obtain ⟨r, hr⟩ := hq
+  let t := q / (4 * a) + 1
+  have ht : q + 1 = 4 * a * t := by
+    have hdiv := Nat.mod_add_div q (4 * a)
+    rw [hres] at hdiv
+    have hmul : 4 * a * t = 4 * a * (q / (4 * a)) + 4 * a := by dsimp [t]; ring
+    omega
+  have ht' : q + 1 = 4 * (a * t) := by simpa [mul_assoc] using ht
+  have hq4 : q % 4 = 3 := by omega
+  have hm := congrArg (fun n : ℕ => n % 4) hr
+  have hp44 : (p + 4 * a) % 4 = 1 := by omega
+  change (p + 4 * a) % 4 = (q * r) % 4 at hm
+  rw [hp44, Nat.mul_mod q r 4, hq4] at hm
+  have hr3 : r % 4 = 3 := by omega
+  have htp : 0 < t := Nat.zero_lt_succ (q / (4 * a))
+  have hrt : 0 < r * t := Nat.mul_pos (by omega) htp
+  let d := r * t - 1
+  have hd : d + 1 = r * t := by dsimp [d]; omega
+  have hfour : 4 * (a * d) = p + r := by
+    have he : 4 * (a * d) + 4 * a = p + 4 * a + r := by
+      calc
+        4 * (a * d) + 4 * a = 4 * a * (d + 1) := by ring
+        _ = (q + 1) * r := by rw [hd, ht]; ring
+        _ = p + 4 * a + r := by rw [hr]; ring
+    omega
+  have hrp : r < p := by
+    have hqge : 4 * a - 1 ≤ q := by
+      have hdiv := Nat.mod_add_div q (4 * a)
+      rw [hres] at hdiv
+      omega
+    have hq3 : 3 ≤ q := by omega
+    have hp5 : 5 ≤ p := by omega
+    have hlt : p + 4 * a < p * q := by nlinarith [h8, hp5, hq3]
+    have hlt' : r * q < p * q := by rw [Nat.mul_comm r q, ← hr]; exact hlt
+    exact Nat.lt_of_mul_lt_mul_right hlt'
+  have hdvd : d ∣ (p + r) / 4 := ⟨a, by rw [← hfour]; simp [Nat.mul_comm a d]⟩
+  exact ⟨r, d, hr3, hrp, Dvd.dvd.mul_left hdvd p, ⟨t, hd⟩⟩
+
+-- ============ quadratic branch helpers ============
+
+private theorem ed1_of_quadratic_divisor {p l s u : ℕ} (_hp : p.Prime) (hl : 0 < l)
+    (hs4 : 4 * l ∣ p + s) (hu4 : 4 * l ∣ p + u)
+    (hsu : s * u = p * p + 4 * l) :
+    ∃ d : ℕ, d ∣ p * ((p + s) / 4) ∧ s ∣ d + 1 := by
+  let S := (p + s) / (4 * l)
+  let T := (p + u) / (4 * l)
+  have hS : 4 * l * S = p + s := Nat.mul_div_cancel' hs4
+  have hT : 4 * l * T = p + u := Nat.mul_div_cancel' hu4
+  let d := p * S
+  have hx : (p + s) / 4 = l * S := by
+    have h4dvd : 4 ∣ p + s := (show 4 ∣ 4 * l from ⟨l, by ring⟩).trans hs4
+    have h4 : 4 * ((p + s) / 4) = p + s := Nat.mul_div_cancel' h4dvd
+    have h4' : 4 * (l * S) = p + s := by rw [← hS]; ring
+    exact Nat.mul_left_cancel (by norm_num : 0 < 4) (h4.trans h4'.symm)
+  have hkey : p * (p + s) + 4 * l = s * (p + u) := by
+    calc
+      p * (p + s) + 4 * l = (s * u) + p * s := by rw [hsu]; ring
+      _ = s * (p + u) := by ring
+  have hd1 : d + 1 = s * T := by
+    apply Nat.mul_left_cancel (by positivity : 0 < 4 * l)
+    calc
+      4 * l * (d + 1) = 4 * l * (p * S) + 4 * l := by dsimp [d]; ring
+      _ = p * (4 * l * S) + 4 * l := by ring
+      _ = p * (p + s) + 4 * l := by rw [hS]
+      _ = s * (p + u) := hkey
+      _ = s * (4 * l * T) := by rw [hT]
+      _ = 4 * l * (s * T) := by ring
+  refine ⟨d, ⟨l, ?_⟩, ⟨T, hd1⟩⟩
+  rw [hx]
+  dsimp [d]
+  ring
+
+private theorem small_factor_lt {p s u l : ℕ} (hp4 : p % 4 = 1)
+    (hs3 : s % 4 = 3) (hsu : s * u = p * p + 4 * l)
+    (h4l : 4 * l ≤ 2 * p) (hle : s ≤ u) : s < p := by
+  have hNle : s * u ≤ p * (p + 2) := by
+    rw [hsu]
+    nlinarith
+  have hsle : s ≤ p := by
+    by_contra h
+    have h1 : p + 1 ≤ s := by omega
+    have h2 : p + 1 ≤ u := by omega
+    have hprod : (p + 1) * (p + 1) ≤ s * u := Nat.mul_le_mul h1 h2
+    nlinarith
+  rcases lt_or_eq_of_le hsle with h | h
+  · exact h
+  · exfalso
+    rw [h] at hs3
+    omega
+
+private theorem four_mul_ge_one {a e : ℕ} (ha : 0 < a) (he : 0 < e) :
+    1 ≤ 4 * a * e := by nlinarith
+
+private theorem four_mul_gt_one {a e : ℕ} (ha : 0 < a) (he : 0 < e) :
+    1 < 4 * a * e := by nlinarith
+
+private theorem square_bound_of_quad {p k : ℕ} (hk : 0 < k)
+    (h : 4 * k * k ≤ p + 2 * k) : (4 * k - 1) ^ 2 ≤ 4 * p + 1 := by
+  have hk1 : 1 ≤ 4 * k := by omega
+  zify [hk1]
+  nlinarith
+
+private theorem ed1_of_quadratic_short {p l q : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hl : 0 < l) (h2l : 2 * l ≤ p)
+    (hq : q ∣ p * p + 4 * l) (hres : (q + p) % (4 * l) = 0) :
+    ∃ s d : ℕ, s % 4 = 3 ∧ s < p ∧ d ∣ p * ((p + s) / 4) ∧ s ∣ d + 1 := by
+  obtain ⟨r, hr⟩ := hq
+  have hNpos : 0 < p * p + 4 * l := by positivity
+  have hqpos : 0 < q := by
+    rcases Nat.eq_zero_or_pos q with h | h
+    · subst h
+      rw [zero_mul] at hr
+      omega
+    · exact h
+  have hrpos : 0 < r := by
+    rcases Nat.eq_zero_or_pos r with h | h
+    · subst h
+      rw [mul_zero] at hr
+      omega
+    · exact h
+  have hq4 : q % 4 = 3 := by
+    have h4 : 4 ∣ q + p :=
+      (show 4 ∣ 4 * l from ⟨l, by ring⟩).trans (Nat.dvd_of_mod_eq_zero hres)
+    have h0 : (q + p) % 4 = 0 := Nat.mod_eq_zero_of_dvd h4
+    have ham := Nat.add_mod q p 4
+    rw [h0, hp4] at ham
+    omega
+  have hN4 : (p * p + 4 * l) % 4 = 1 := by
+    rw [Nat.add_mod, Nat.mul_mod, hp4]
+    omega
+  have hr4 : r % 4 = 3 := by
+    have hm := congrArg (fun n : ℕ => n % 4) hr
+    change (p * p + 4 * l) % 4 = (q * r) % 4 at hm
+    rw [Nat.mul_mod q r 4, hq4, hN4] at hm
+    have hlt := Nat.mod_lt r (by norm_num : 0 < 4)
+    omega
+  have hpnd : ¬ p ∣ 4 * l := by
+    intro h
+    rcases hp.dvd_mul.mp h with h4 | hl'
+    · have := Nat.le_of_dvd (by norm_num) h4
+      omega
+    · have := Nat.le_of_dvd hl hl'
+      omega
+  have hcop : Nat.Coprime (4 * l) p := (hp.coprime_iff_not_dvd.mpr hpnd).symm
+  have hsum : p * (p + r) + 4 * l = r * (q + p) := by
+    calc
+      p * (p + r) + 4 * l = (p * p + 4 * l) + p * r := by ring
+      _ = q * r + p * r := by rw [hr]
+      _ = r * (q + p) := by ring
+  have hdivsum : 4 * l ∣ p * (p + r) + 4 * l := by
+    rw [hsum]
+    exact Dvd.dvd.mul_left (Nat.dvd_of_mod_eq_zero hres) r
+  have hdiv : 4 * l ∣ p * (p + r) :=
+    (Nat.dvd_add_iff_left (dvd_refl (4 * l))).mpr hdivsum
+  have hpr : 4 * l ∣ p + r := hcop.dvd_of_dvd_mul_left hdiv
+  have hpq : 4 * l ∣ p + q := by
+    rw [Nat.add_comm]
+    exact Nat.dvd_of_mod_eq_zero hres
+  have h4l : 4 * l ≤ 2 * p := by omega
+  rcases le_total r q with hle | hle
+  · have hslt : r < p := small_factor_lt hp4 hr4 (by rw [hr]; ring) h4l hle
+    obtain ⟨d, hd, hrd⟩ :=
+      ed1_of_quadratic_divisor hp hl hpr hpq (by rw [hr]; ring)
+    exact ⟨r, d, hr4, hslt, hd, hrd⟩
+  · have hslt : q < p := small_factor_lt hp4 hq4 (by rw [hr]) h4l hle
+    obtain ⟨d, hd, hrd⟩ :=
+      ed1_of_quadratic_divisor hp hl hpq hpr (by rw [hr])
+    exact ⟨q, d, hq4, hslt, hd, hrd⟩
+
+-- ============ theorem 1 ============
+
+theorem ed1_iff_short_offset {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    (∃ r d : ℕ, r % 4 = 3 ∧ d ∣ p * ((p + r) / 4) ∧ r ∣ d + 1) ↔
+      (∃ r d : ℕ, r % 4 = 3 ∧ r < p ∧ d ∣ p * ((p + r) / 4) ∧ r ∣ d + 1) := by
+  constructor
+  · rintro ⟨r, d, hr3, hd, hrd⟩
+    rcases (ed1_split_iff hp hp4).mp ⟨r, d, hr3, hd, hrd⟩ with
+      ⟨l, q, hl, h8, hq, hres⟩ | ⟨l, q, hl, h2l, hq, hres⟩
+    · have hres' : q % (4 * l) = 4 * l - 1 :=
+        mod_eq_sub_one_of_succ_mod_eq_zero (by omega) hres
+      exact ed1_of_shift_short (by omega) hp4 hl h8 hq hres'
+    · exact ed1_of_quadratic_short hp hp4 hl h2l hq hres
+  · rintro ⟨r, d, hr3, _, hd, hrd⟩
+    exact ⟨r, d, hr3, hd, hrd⟩
+
+-- ============ theorem 2 ============
+
+set_option maxHeartbeats 0 in
+theorem exact_pair_iff_bounded {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    (∃ k e : ℕ, 0 < k ∧ 0 < e ∧ e ∣ p + k ∧
+      e % 4 = (3 + 4 - k % 4) % 4 ∧ ((p + k) / e) % 4 = 3 ∧
+      (e * (((p + k) / e) + 1)) % (4 * k) = 0) ↔
+    (∃ k q : ℕ, 0 < k ∧ 0 < q ∧ (4 * k - 1) ^ 2 ≤ 4 * p + 1 ∧
+      q ∣ p + k ∧ 4 * k ∣ q + 1) := by
+  constructor
+  · rintro ⟨k, e, hk, he, hd, he4, hm, hc⟩
+    obtain ⟨a, ha, hfac⟩ :=
+      (exact_pair_iff_factorized hp hp4 hk he).mp ⟨hd, he4, hm, hc⟩
+    have hak : 1 ≤ 4 * a * k := four_mul_ge_one ha hk
+    have hae : 1 ≤ 4 * a * e := four_mul_ge_one ha he
+    have hpx : 4 * a * k * e = p + k + e := by
+      have hpx' : (4 * (a : ℤ)) * (4 * a * k * e - (p + k + e)) = 0 := by
+        zify [hak, hae] at hfac
+        linear_combination hfac
+      have haZ : (0 : ℤ) < a := by exact_mod_cast ha
+      have h4a : (4 * (a : ℤ)) ≠ 0 := by positivity
+      have hEq := sub_eq_zero.mp ((mul_eq_zero.mp hpx').resolve_left h4a)
+      exact_mod_cast hEq
+    have hq : e * (4 * a * k - 1) = p + k := by
+      have hsub := Nat.mul_sub_left_distrib e (4 * a * k) 1
+      rw [hsub, Nat.mul_one]
+      have h1 : e * (4 * a * k) = p + k + e := by rw [← hpx]; ring
+      rw [h1]
+      omega
+    let q := 4 * a * k - 1
+    have hqpos : 0 < q := by
+      dsimp [q]
+      have h4 : 4 ≤ 4 * a * k := by nlinarith
+      omega
+    have hq1 : q + 1 = 4 * k * a := by
+      dsimp [q]
+      rw [Nat.sub_add_cancel hak]
+      ring
+    have hqdiv : q ∣ p + k := ⟨e, by rw [Nat.mul_comm]; exact hq.symm⟩
+    have h4kdiv : 4 * k ∣ q + 1 := ⟨a, by rw [hq1]⟩
+    rcases le_total k e with hke | hek
+    · have hbound : (4 * k - 1) ^ 2 ≤ 4 * p + 1 := by
+        have h1 : (4 * k - 1) * k ≤ (4 * a * k - 1) * e := by
+          apply Nat.mul_le_mul
+          · have hkak : k ≤ a * k := Nat.le_mul_of_pos_left k ha
+            have h4 : 4 * k ≤ 4 * a * k := by
+              calc
+                4 * k ≤ 4 * (a * k) := Nat.mul_le_mul_left 4 hkak
+                _ = 4 * a * k := by ring
+            omega
+          · exact hke
+        have hp2 : p + 2 * k = (4 * a * k - 1) * e + k := by
+          rw [Nat.mul_comm (4 * a * k - 1) e, hq]
+          ring
+        have hquad : 4 * k * k ≤ p + 2 * k := by
+          rw [hp2]
+          nlinarith
+        exact square_bound_of_quad hk hquad
+      exact ⟨k, q, hk, hqpos, hbound, hqdiv, h4kdiv⟩
+    · have hepos : 0 < e := he
+      have hek' : e ≤ k := hek
+      have hqe : k * (4 * a * e - 1) = p + e := by
+        have h1 : k * (4 * a * e) = p + k + e := by
+          rw [← hpx]
+          ring
+        have hsub := Nat.mul_sub_left_distrib k (4 * a * e) 1
+        rw [hsub, Nat.mul_one, h1]
+        omega
+      have hbound : (4 * e - 1) ^ 2 ≤ 4 * p + 1 := by
+        have h1 : (4 * e - 1) * e ≤ (4 * a * e - 1) * k := by
+          apply Nat.mul_le_mul
+          · have heae : e ≤ a * e := Nat.le_mul_of_pos_left e ha
+            have h4 : 4 * e ≤ 4 * a * e := by
+              calc
+                4 * e ≤ 4 * (a * e) := Nat.mul_le_mul_left 4 heae
+                _ = 4 * a * e := by ring
+            omega
+          · exact hek'
+        have hp2 : p + 2 * e = k * (4 * a * e - 1) + e := by
+          rw [hqe]
+          ring
+        have hquad : 4 * e * e ≤ p + 2 * e := by
+          rw [hp2]
+          nlinarith
+        exact square_bound_of_quad he hquad
+      have hqdiv' : 4 * a * e - 1 ∣ p + e :=
+        ⟨k, by rw [Nat.mul_comm]; exact hqe.symm⟩
+      have h4ediv : 4 * e ∣ (4 * a * e - 1) + 1 := by
+        have h4ae1 : 1 ≤ 4 * a * e := four_mul_ge_one ha he
+        refine ⟨a, ?_⟩
+        rw [Nat.sub_add_cancel h4ae1]
+        ring
+      have hqpos' : 0 < 4 * a * e - 1 := by
+        exact Nat.sub_pos_of_lt (four_mul_gt_one ha he)
+      exact ⟨e, 4 * a * e - 1, hepos, hqpos', hbound, hqdiv', h4ediv⟩
+  · rintro ⟨k, q, hk, hqpos, hbound, hqdiv, h4kdiv⟩
+    obtain ⟨e, heq⟩ := hqdiv
+    obtain ⟨a, ha⟩ := h4kdiv
+    have hepos : 0 < e := by
+      rcases Nat.eq_zero_or_pos e with h | h
+      · subst h
+        rw [mul_zero] at heq
+        omega
+      · exact h
+    have hapos : 0 < a := by
+      rcases Nat.eq_zero_or_pos a with h | h
+      · subst h
+        rw [mul_zero] at ha
+        omega
+      · exact h
+    have h4ak : 4 * a * k = q + 1 := by rw [ha]; ring
+    have h4ae : 1 ≤ 4 * a * e := four_mul_ge_one hapos hepos
+    have h4ak1 : 1 ≤ 4 * a * k := by rw [h4ak]; omega
+    have hqeq : q = 4 * a * k - 1 := by omega
+    have hmain : 4 * a * k * e = p + k + e := by
+      calc
+        4 * a * k * e = (q + 1) * e := by rw [h4ak]
+        _ = q * e + e := by ring
+        _ = p + k + e := by rw [heq]
+    have hfac : (4 * a * k - 1) * (4 * a * e - 1) = 4 * a * p + 1 := by
+      zify [h4ak1, h4ae]
+      have hmainZ : (4 * (a : ℤ)) * k * e = (p : ℤ) + k + e := by
+        exact_mod_cast hmain
+      linear_combination (4 * (a : ℤ)) * hmainZ
+    have huk :=
+      (exact_pair_iff_factorized hp hp4 hk hepos).mpr ⟨a, hapos, hfac⟩
+    exact ⟨k, e, hk, hepos, huk.1, huk.2.1, huk.2.2.1, huk.2.2.2⟩
+
+set_option maxHeartbeats 0 in
+theorem rigidPrime_iff_bounded_short (p : ℕ) :
+    RigidPrime p ↔
+      p.Prime ∧ p ≠ 2521 ∧
+      (p % 840 = 1 ∨ p % 840 = 121 ∨ p % 840 = 169 ∨
+        p % 840 = 289 ∨ p % 840 = 361 ∨ p % 840 = 529) ∧
+      (¬ ∃ r d : ℕ, r % 4 = 3 ∧ r < p ∧
+        d ∣ p * ((p + r) / 4) ∧ r ∣ d + 1) ∧
+      (¬ ∃ k q : ℕ, 0 < k ∧ 0 < q ∧ (4 * k - 1) ^ 2 ≤ 4 * p + 1 ∧
+        q ∣ p + k ∧ 4 * k ∣ q + 1) := by
+  rw [rigidPrime_iff_bounded]
+  constructor
+  · rintro ⟨hp, hsp, h840, hB, hC⟩
+    have hp4 : p % 4 = 1 := by rcases h840 with h | h | h | h | h | h <;> omega
+    have hp3 : 3 ≤ p := by have := hp.two_le; omega
+    refine ⟨hp, hsp, h840, ?_, ?_⟩
+    · rintro ⟨r, d, hr3, hrp, hd, hrd⟩
+      obtain ⟨hd0, hdl, hrl, _⟩ := ed1_offset_bounds hp3 hp4 hr3 hd hrd
+      exact hB ⟨r, d, hr3, hrl, hd0, hdl, hd, hrd⟩
+    · rintro ⟨k, q, hk, hqpos, hbound, hqdiv, h4k⟩
+      obtain ⟨k', e, hk', hepos, hd, he4, hm, hc⟩ :=
+        (exact_pair_iff_bounded hp hp4).mpr ⟨k, q, hk, hqpos, hbound, hqdiv, h4k⟩
+      exact hC ⟨k', e, hk', hepos, exact_pair_bound hk' hepos hd hm hc, hd, he4, hm, hc⟩
+  · rintro ⟨hp, hsp, h840, hB, hC⟩
+    have hp4 : p % 4 = 1 := by rcases h840 with h | h | h | h | h | h <;> omega
+    refine ⟨hp, hsp, h840, ?_, ?_⟩
+    · rintro ⟨r, d, hr3, _, _, _, hd, hrd⟩
+      obtain ⟨r', d', hr3', hrp', hd', hrd'⟩ :=
+        (ed1_iff_short_offset hp hp4).mp ⟨r, d, hr3, hd, hrd⟩
+      exact hB ⟨r', d', hr3', hrp', hd', hrd'⟩
+    · rintro ⟨k, e, hk, he, _, hd, he4, hm, hc⟩
+      obtain ⟨k', q, hk', hqpos, hbound, hqdiv, h4k⟩ :=
+        (exact_pair_iff_bounded hp hp4).mp ⟨k, e, hk, he, hd, he4, hm, hc⟩
+      exact hC ⟨k', q, hk', hqpos, hbound, hqdiv, h4k⟩
+
 private theorem square_divisor_normal_form {N d : ℕ}
     (hN : 0 < N) (hd : 0 < d) (hsq : d ∣ N ^ 2) :
     ∃ u v a : ℕ, 0 < u ∧ 0 < v ∧ 0 < a ∧ u.Coprime v ∧
@@ -4514,5 +4866,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_of_small_side_cover
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
+
+#print axioms ed1_iff_short_offset
+#print axioms exact_pair_iff_bounded
+#print axioms rigidPrime_iff_bounded_short
 
 end ErdosStraus
