@@ -1583,6 +1583,290 @@ theorem ed1_of_shift {p a q : ℕ} (hp4 : p % 4 = 1) (ha : 0 < a)
     omega
   exact ⟨r, d, hr3, ⟨a, by rw [← hfour]; simp [Nat.mul_comm a d]⟩, ⟨t, hd⟩⟩
 
+private theorem mod_eq_sub_one_of_succ_mod_eq_zero {q n : ℕ} (hn : 0 < n)
+    (h : (q + 1) % n = 0) : q % n = n - 1 := by
+  obtain ⟨k, hk⟩ := Nat.dvd_of_mod_eq_zero h
+  have hk0 : 0 < k := by
+    rcases Nat.eq_zero_or_pos k with hk' | hk'
+    · subst hk'
+      rw [mul_zero] at hk
+      omega
+    · exact hk'
+  obtain ⟨j, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hk0.ne'
+  have hq : q = (n - 1) + n * j := by
+    simp only [Nat.succ_eq_add_one, Nat.mul_add, Nat.mul_one] at hk
+    omega
+  rw [hq, Nat.add_mul_mod_self_left]
+  exact Nat.mod_eq_of_lt (by omega)
+
+/-- **Exact ED1 split.** For a prime `p ≡ 1 (mod 4)`, an ED1 witness at an
+arbitrary offset `r ≡ 3 (mod 4)` (not necessarily `r < p`) is equivalent to one
+of two bounded divisor conditions:
+
+* the *linear* branch `d ∣ x`: with `x = d*l` and `d+1 = r*t` one gets
+  `p + 4*l = r*(4*l*t - 1)`, and `d ≥ 2`, `r ≤ d+1` give `8*l ≤ p+3`;
+* the *quadratic* branch `d = p*a` with `a ∣ x`: with `x = a*l` and
+  `p*a+1 = r*t` one gets `p^2 + 4*l = r*(4*l*t - p)`, and `r ≤ p*a+1`
+  gives `2*l ≤ p`.
+
+The converse in the linear branch is `ed1_of_shift`; in the quadratic branch
+`q*r = p^2 + 4*l` and `q+p = 4*l*t` imply
+`4*l*(r*t-1) = p*(p+r)`, and `2*l ≤ p` makes `p ∤ 4*l`, so
+`a = (r*t-1)/p` and `x = l*a` recover the ED1 witness. -/
+theorem ed1_split_iff {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    (∃ r d : ℕ, r % 4 = 3 ∧ d ∣ p * ((p + r) / 4) ∧ r ∣ d + 1) ↔
+      ((∃ l q : ℕ, 0 < l ∧ 8 * l ≤ p + 3 ∧ q ∣ p + 4 * l ∧
+          (q + 1) % (4 * l) = 0) ∨
+       (∃ l q : ℕ, 0 < l ∧ 2 * l ≤ p ∧ q ∣ p * p + 4 * l ∧
+          (q + p) % (4 * l) = 0)) := by
+  constructor
+  · rintro ⟨r, d, hr3, hd, hrd⟩
+    have hp3 : 3 ≤ p := by have := hp.two_le; omega
+    have hr0 : 0 < r := by omega
+    set x : ℕ := (p + r) / 4 with hxdef
+    have h4pr : 4 ∣ p + r := by omega
+    have hx4 : 4 * x = p + r := by
+      rw [hxdef]
+      exact Nat.mul_div_cancel' h4pr
+    have hx0 : 0 < x := by omega
+    have hd0 : 0 < d := by
+      rcases Nat.eq_zero_or_pos d with h | h
+      · subst h
+        rw [zero_dvd_iff] at hd
+        exact absurd hd (Nat.mul_pos hp.pos hx0).ne'
+      · exact h
+    have hsplit : d ∣ x ∨ ∃ a : ℕ, a ∣ x ∧ d = p * a := by
+      by_cases hpd : p ∣ d
+      · obtain ⟨a, rfl⟩ := hpd
+        obtain ⟨l, hl⟩ := hd
+        have hxal : x = a * l := by
+          have hmul : p * x = p * (a * l) := by rw [hl]; ring
+          exact Nat.eq_of_mul_eq_mul_left hp.pos hmul
+        exact Or.inr ⟨a, ⟨l, hxal⟩, rfl⟩
+      · left
+        exact (hp.coprime_iff_not_dvd.mpr hpd).symm.dvd_of_dvd_mul_left hd
+    rcases hsplit with hdx | ⟨a, hax, rfl⟩
+    · -- linear branch: d ∣ x
+      obtain ⟨l, hl⟩ := hdx
+      have hl0 : 0 < l := by
+        rcases Nat.eq_zero_or_pos l with h | h
+        · subst h
+          rw [mul_zero] at hl
+          omega
+        · exact h
+      obtain ⟨t, ht⟩ := hrd
+      have ht0 : 0 < t := by
+        rcases Nat.eq_zero_or_pos t with h | h
+        · subst h
+          rw [mul_zero] at ht
+          omega
+        · exact h
+      let q := 4 * l * t - 1
+      have hq1 : q + 1 = 4 * l * t := by
+        dsimp [q]
+        have : 0 < 4 * l * t := by positivity
+        omega
+      have hqeq : p + 4 * l = r * q := by
+        have h4 : 4 * (d * l) = p + r := by rw [← hl]; exact hx4
+        have h1 : p + 4 * l + r = 4 * l * (d + 1) := by
+          calc
+            p + 4 * l + r = (p + r) + 4 * l := by ring
+            _ = 4 * (d * l) + 4 * l := by rw [h4]
+            _ = 4 * l * (d + 1) := by ring
+        have h2 : 4 * l * (d + 1) = r * (q + 1) := by
+          rw [hq1, ht]
+          ring
+        have h3 : r * (q + 1) = r * q + r := by ring
+        omega
+      have hbound : 8 * l ≤ p + 3 := by
+        have h4 : 4 * (d * l) = p + r := by rw [← hl]; exact hx4
+        have hdge : r ≤ d + 1 := by
+          rw [ht]
+          exact Nat.le_mul_of_pos_right r ht0
+        have hr3' : 3 ≤ r := by omega
+        nlinarith [h4, ht, ht0, hdge, hr3', hl0]
+      refine Or.inl ⟨l, q, hl0, hbound, ?_, ?_⟩
+      · exact ⟨r, hqeq.trans (Nat.mul_comm q r).symm⟩
+      · apply Nat.mod_eq_zero_of_dvd
+        exact ⟨t, hq1⟩
+    · -- quadratic branch: d = p*a with a ∣ x
+      obtain ⟨l, hl⟩ := hax
+      have ha0 : 0 < a := Nat.pos_of_dvd_of_pos ⟨l, hl⟩ hx0
+      have hl0 : 0 < l := by
+        rcases Nat.eq_zero_or_pos l with h | h
+        · subst h
+          rw [mul_zero] at hl
+          omega
+        · exact h
+      obtain ⟨t, ht⟩ := hrd
+      have ht0 : 0 < t := by
+        rcases Nat.eq_zero_or_pos t with h | h
+        · subst h
+          rw [mul_zero] at ht
+          omega
+        · exact h
+      have h4la : 4 * l * a = p + r := by
+        calc
+          4 * l * a = 4 * (a * l) := by ring
+          _ = 4 * x := by rw [← hl]
+          _ = p + r := hx4
+      have h4al : 4 * (a * l) = p + r := by rw [← h4la]; ring
+      have hkey : 4 * l * t * a = p * t + p * a + 1 := by
+        calc
+          4 * l * t * a = (4 * l * a) * t := by ring
+          _ = (p + r) * t := by rw [h4la]
+          _ = p * t + r * t := by ring
+          _ = p * t + (p * a + 1) := by rw [ht]
+          _ = p * t + p * a + 1 := by ring
+      have hp_le : p ≤ 4 * l * t := by
+        have hlt : p * a ≤ 4 * l * t * a := by
+          rw [hkey]
+          omega
+        exact Nat.le_of_mul_le_mul_right hlt ha0
+      let q := 4 * l * t - p
+      have hqp : q + p = 4 * l * t := by
+        dsimp [q]
+        exact Nat.sub_add_cancel hp_le
+      have hN : p * p + 4 * l = r * q := by
+        have h1 : p * p + 4 * l + r * p = r * (q + p) := by
+          calc
+            p * p + 4 * l + r * p = p * (p + r) + 4 * l := by ring
+            _ = p * (4 * (a * l)) + 4 * l := by rw [h4al]
+            _ = 4 * l * (p * a) + 4 * l := by ring
+            _ = 4 * l * (p * a + 1) := by ring
+            _ = 4 * l * (r * t) := by rw [ht]
+            _ = r * (4 * l * t) := by ring
+            _ = r * (q + p) := by rw [hqp]
+        have h2 : r * (q + p) = r * q + r * p := by ring
+        exact Nat.add_right_cancel (h1.trans h2)
+      have hbound : 4 * l ≤ 2 * p + 1 := by
+        have hrle : r ≤ p * a + 1 := by
+          rw [ht]
+          exact Nat.le_mul_of_pos_right r ht0
+        have h1 : p + r ≤ p + (p * a + 1) := Nat.add_le_add_left hrle p
+        have h2 : 4 * l * a ≤ (2 * p + 1) * a := by
+          calc
+            4 * l * a = p + r := h4la
+            _ ≤ p + (p * a + 1) := h1
+            _ ≤ (2 * p + 1) * a := by nlinarith [ha0]
+        exact Nat.le_of_mul_le_mul_right h2 ha0
+      have h2l : 2 * l ≤ p := by omega
+      refine Or.inr ⟨l, q, hl0, h2l, ?_, ?_⟩
+      · exact ⟨r, hN.trans (Nat.mul_comm q r).symm⟩
+      · apply Nat.mod_eq_zero_of_dvd
+        exact ⟨t, hqp⟩
+  · rintro (⟨l, q, hl, _h8, hq, hres⟩ | ⟨l, q, hl, h2l, hq, hres⟩)
+    · have hres' : q % (4 * l) = 4 * l - 1 :=
+        mod_eq_sub_one_of_succ_mod_eq_zero (by omega) hres
+      obtain ⟨r, d, hr3, hd, hrd⟩ := ed1_of_shift hp4 hl hq hres'
+      exact ⟨r, d, hr3, Dvd.dvd.mul_left hd p, hrd⟩
+    · obtain ⟨r, hr⟩ := hq
+      have hr0 : 0 < r := by
+        rcases Nat.eq_zero_or_pos r with h | h
+        · subst h
+          rw [mul_zero] at hr
+          omega
+        · exact h
+      have hdvd4 : 4 * l ∣ q + p := Nat.dvd_of_mod_eq_zero hres
+      obtain ⟨t, ht⟩ := hdvd4
+      have ht0 : 0 < t := by
+        rcases Nat.eq_zero_or_pos t with h | h
+        · subst h
+          rw [mul_zero] at ht
+          omega
+        · exact h
+      have hp4' : p % 4 = 1 := hp4
+      have hq4 : q % 4 = 3 := by
+        have h4d : (4 : ℕ) ∣ q + p := by
+          obtain ⟨k, hk⟩ := Nat.dvd_of_mod_eq_zero hres
+          exact ⟨l * k, by rw [hk]; ring⟩
+        have h0 : (q + p) % 4 = 0 := Nat.mod_eq_zero_of_dvd h4d
+        have ham := Nat.add_mod q p 4
+        rw [h0, hp4'] at ham
+        omega
+      have hpp4 : (p * p) % 4 = 1 := by
+        rw [Nat.mul_mod, hp4']
+      have hN4 : (p * p + 4 * l) % 4 = 1 := by
+        rw [Nat.add_mod, hpp4]
+        omega
+      have hr4 : r % 4 = 3 := by
+        have hm := congrArg (fun n => n % 4) hr
+        change (p * p + 4 * l) % 4 = (q * r) % 4 at hm
+        rw [Nat.mul_mod q r 4, hq4, hN4] at hm
+        have hlt := Nat.mod_lt r (by norm_num : 0 < 4)
+        omega
+      have hpl : ¬ p ∣ l := by
+        intro h
+        have hle := Nat.le_of_dvd hl h
+        omega
+      have hp4d : ¬ p ∣ 4 := by
+        intro h
+        have hle := Nat.le_of_dvd (by norm_num) h
+        have hp5 : 5 ≤ p := by omega
+        omega
+      have hpnd : ¬ p ∣ 4 * l := by
+        intro h
+        rcases hp.dvd_mul.mp h with h4 | h4
+        · exact hp4d h4
+        · exact hpl h4
+      have hkey : 4 * l * (r * t - 1) = p * (p + r) := by
+        have hrt1 : 1 ≤ r * t := Nat.mul_pos hr0 ht0
+        have h1 : 4 * l * (r * t) = p * (p + r) + 4 * l := by
+          calc
+            4 * l * (r * t) = (q + p) * r := by rw [ht]; ring
+            _ = q * r + p * r := by ring
+            _ = (p * p + 4 * l) + p * r := by rw [← hr]
+            _ = p * (p + r) + 4 * l := by ring
+        have hle : 4 * l ≤ 4 * l * (r * t) := by
+          simpa using Nat.mul_le_mul_left (4 * l) hrt1
+        have h2 : 4 * l * (r * t) = 4 * l * (r * t - 1) + 4 * l := by
+          have hsub := Nat.mul_sub_left_distrib (4 * l) (r * t) 1
+          rw [Nat.mul_one] at hsub
+          omega
+        have h3 : 4 * l * (r * t - 1) + 4 * l = p * (p + r) + 4 * l := by
+          rw [← h2, h1]
+        exact Nat.add_right_cancel h3
+      have hpdv : p ∣ r * t - 1 := by
+        have hpd : p ∣ 4 * l * (r * t - 1) := by
+          rw [hkey]
+          exact Dvd.dvd.mul_right (dvd_refl p) (p + r)
+        rcases hp.dvd_mul.mp hpd with h | h
+        · exact absurd h hpnd
+        · exact h
+      obtain ⟨a, ha⟩ := hpdv
+      have haeq : p * a = r * t - 1 := ha.symm
+      have hxeq : 4 * (l * a) = p + r := by
+        have h4 : 4 * l * (p * a) = p * (p + r) := by
+          rw [haeq]
+          exact hkey
+        have h4' : p * (4 * (l * a)) = p * (p + r) := by
+          rw [← h4]
+          ring
+        exact Nat.eq_of_mul_eq_mul_left hp.pos h4'
+      have hxdiv : l * a = (p + r) / 4 := by
+        have hx4' : 4 * ((p + r) / 4) = p + r := Nat.mul_div_cancel' (by omega)
+        have hmul : 4 * (l * a) = 4 * ((p + r) / 4) := by rw [hxeq, hx4']
+        exact Nat.mul_left_cancel (by norm_num : 0 < 4) hmul
+      refine ⟨r, p * a, hr4, ?_, ?_⟩
+      · refine ⟨l, ?_⟩
+        rw [← hxdiv]
+        ring
+      · refine ⟨t, ?_⟩
+        have hrt1 : 1 ≤ r * t := Nat.mul_pos hr0 ht0
+        omega
+
+/-- Rigid primes defeat both branches of the exact ED1 split. -/
+theorem rigidPrime_not_ed1_split {p : ℕ} (hp : RigidPrime p) :
+    ¬ ((∃ l q : ℕ, 0 < l ∧ 8 * l ≤ p + 3 ∧ q ∣ p + 4 * l ∧
+          (q + 1) % (4 * l) = 0) ∨
+       (∃ l q : ℕ, 0 < l ∧ 2 * l ≤ p ∧ q ∣ p * p + 4 * l ∧
+          (q + p) % (4 * l) = 0)) := by
+  intro h
+  have hp4 : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  obtain ⟨r, d, hr3, hd, hrd⟩ := (ed1_split_iff hp.1 hp4).mpr h
+  exact hp.2.2.2.2.1 r d hr3 hd hrd
+
 /-- The ED1 offset has a quadratic upper bound. For offsets larger than `p+1`,
 the complementary factor `l` is small and the offset divides `p^2 + 4*l`. -/
 theorem ed1_offset_bounds {p r d : ℕ} (hp : 3 ≤ p) (hp4 : p % 4 = 1)
@@ -4164,6 +4448,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_factor_residue_one_progression
 #print axioms not_ED1_20161_offset11
 #print axioms rigidPrime_iff_bounded
+#print axioms ed1_split_iff
+#print axioms rigidPrime_not_ed1_split
 #print axioms exact_pair_iff_factorized
 #print axioms ES_iff_primitive_pair
 #print axioms erdos_242_iff_rigidDivisorExistence
