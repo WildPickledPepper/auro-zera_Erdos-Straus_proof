@@ -62,6 +62,7 @@ import Mathlib.NumberTheory.LSeries.PrimesInAP
 import Mathlib.Data.Nat.GCD.Basic
 import Mathlib.Data.Nat.ModEq
 import Mathlib.Data.Rat.Defs
+import Mathlib.FieldTheory.Finite.Basic
 
 namespace ErdosStraus
 
@@ -3292,6 +3293,195 @@ theorem product_false_positive_5569_offset55 :
   obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 37 by decide)).mp he
   interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at h
 
+-- Entries are aligned with `remaining120120`: `(r,d)` is a short-offset
+-- witness, or `(q,0)` gives a proper factor; `(0,0)` handles the entry 1.
+private def block120120Certificates : List (ℕ × ℕ) :=
+  [(0, 0), (19, 125), (19, 0), (23, 0), (47, 0), (3, 83), (29, 0), (11, 151), (11, 129),
+   (7, 166), (29, 0), (139, 0), (103, 0), (23, 0), (11, 129), (7, 47), (11, 73), (3, 17),
+   (41, 0), (67, 0), (11, 19), (239, 0), (3, 47), (37, 0), (277, 0), (31, 0), (7, 19),
+   (83, 0), (149, 0), (23, 36), (151, 0), (3, 29), (3, 23), (61, 0), (127, 0), (109, 0),
+   (71, 0), (43, 0), (181, 0), (31, 0), (113, 0), (281, 0), (193, 0), (3, 149), (19, 5),
+   (11, 153), (211, 0), (251, 0), (17, 0), (257, 0), (31, 116), (3, 23), (31, 0), (101, 0),
+   (23, 0), (19, 175), (41, 0), (103, 0), (89, 0), (19, 0), (109, 0), (7, 19), (199, 0),
+   (241, 0), (7, 17), (239, 0), (3, 29), (59, 0), (3, 17), (41, 0), (11, 41), (11, 19),
+   (17, 0), (23, 0), (31, 0), (71, 0), (151, 0), (179, 0), (19, 0), (7, 19), (31, 21878),
+   (311, 0), (3, 83), (19, 5), (31, 0), (3, 71), (11, 173), (11, 19), (3, 53), (11, 2042829),
+   (23, 2), (269, 0), (7, 17), (19, 25), (53, 0), (97, 0), (167, 0), (107, 0), (19, 1),
+   (23, 17), (23, 0), (15, 71), (23, 16), (43, 0), (29, 0), (197, 0), (3, 41), (19, 2179447),
+   (17, 0), (307, 0), (37, 0), (31, 1), (31, 0), (3, 17), (31, 674), (293, 0), (17, 0),
+   (337, 0), (113, 0), (23, 2), (223, 0), (109, 0), (41, 0), (251, 0), (191, 0), (83, 0),
+   (127, 0), (53, 0), (19, 71), (3, 29), (3, 89), (19, 671), (23, 2), (17, 0), (137, 0),
+   (193, 0), (3, 59), (7, 31), (59, 0), (3, 17), (53, 0), (61, 0), (11, 19), (31, 0),
+   (277, 0), (19, 0), (23, 0), (67, 0), (7, 17), (31, 0), (15, 59), (263, 0), (3, 17),
+   (11, 261), (73, 0), (17, 0), (11, 19), (227, 0), (3, 23), (19, 0), (3, 53), (19, 0),
+   (157, 0), (17, 0), (7, 17), (283, 0), (241, 0), (67, 0), (19, 0), (19, 65), (83, 0),
+   (3, 17), (41, 0), (59, 0), (17, 0), (7, 41), (11, 59), (7, 61), (3, 17), (27, 209),
+   (11, 81), (61, 0), (149, 0), (17, 0), (11, 19), (3, 47), (19, 0), (3, 53), (79, 0),
+   (229, 0), (31, 116), (19, 0), (7, 19), (19, 5), (173, 0), (89, 0), (131, 0), (37, 0),
+   (7, 89), (79, 0), (15, 236), (331, 0), (59, 21), (11, 51), (47, 0), (191, 0), (17, 0),
+   (19, 0), (271, 0), (89, 0), (113, 0), (23, 0), (15, 29), (23, 6), (97, 0), (61, 0),
+   (19, 0), (3, 23), (37, 0), (103, 0), (23, 3), (19, 14207), (257, 0), (137, 0), (239, 0),
+   (47, 0), (107, 0), (173, 0), (7, 34), (23, 16), (7, 62), (29, 0), (7, 34), (7, 62),
+   (3, 29), (19, 11), (23, 4), (7, 47), (313, 0), (3, 17), (163, 0), (19, 0), (233, 0),
+   (3, 29), (317, 0), (197, 0)]
+
+private def block120120Entries : List (ℕ × (ℕ × ℕ)) :=
+  remaining120120.zip block120120Certificates
+
+private def block120120EntryValid (e : ℕ × (ℕ × ℕ)) : Bool :=
+  let (p, r, d) := e
+  if d = 0 then
+    decide (p < 2 ∨ 1 < r ∧ r < p ∧ r ∣ p)
+  else
+    let x := (p + r) / 4
+    decide (0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1))
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem block120120_checked :
+    block120120Entries.map Prod.fst = remaining120120 ∧
+      block120120Entries.all block120120EntryValid = true := ⟨by rfl, by rfl⟩
+
+private theorem ES_of_prime_in_block120120 {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hm : p ∈ remaining120120) : ES p := by
+  have hm' : p ∈ block120120Entries.map Prod.fst := by
+    rwa [block120120_checked.1]
+  obtain ⟨⟨n, r, d⟩, hn, he⟩ := List.mem_map.mp hm'
+  change n = p at he
+  subst n
+  have hv := List.all_eq_true.mp block120120_checked.2 (p, r, d) hn
+  by_cases hd : d = 0
+  · have hh : p < 2 ∨ 1 < r ∧ r < p ∧ r ∣ p := by
+      simp only [block120120EntryValid, if_pos hd] at hv
+      exact of_decide_eq_true hv
+    rcases hh with hh | ⟨hr, hrp, hrd⟩
+    · exact (not_lt_of_ge hp.two_le hh).elim
+    · rcases hp.eq_one_or_self_of_dvd r hrd with he | he <;> omega
+  · let x := (p + r) / 4
+    have hh : 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+        0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1) := by
+      simp only [block120120EntryValid, if_neg hd] at hv
+      exact of_decide_eq_true hv
+    exact (ES_iff_short_offset_branches hp hp4).mpr ⟨r, x, d, hh⟩
+
+theorem ES_prime_lt_120120 {p : ℕ} (hp : p.Prime) (hbound : p < 120120) : ES p := by
+  rcases ES_prime_or_rigid p hp with h | hr
+  · exact h
+  have hhard := hr.2.2.1
+  have hp2 := hp.two_le
+  have hp13 : 13 < p := by rcases hhard with h | h | h | h | h | h <;> omega
+  have hp4 : p % 4 = 1 := by rcases hhard with h | h | h | h | h | h <;> omega
+  have hm : p % 840 ∈ hard840 := by simpa [hard840] using hhard
+  rcases es_or_remaining120120 hp hp13 hm with h | h
+  · exact h
+  · rw [Nat.mod_eq_of_lt hbound] at h
+    exact ES_of_prime_in_block120120 hp hp4 h
+
+/-- The original distinct-denominator statement holds below 120120. -/
+theorem erdos_242_lt_120120 (n : ℕ) (hn : 2 < n) (hb : n < 120120) :
+    ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z := by
+  apply ES_ordered hn
+  let p := n.minFac
+  have hp : p.Prime := Nat.minFac_prime (by omega)
+  have hpd : p ∣ n := Nat.minFac_dvd n
+  have hpn : p ≤ n := Nat.le_of_dvd (by omega) hpd
+  obtain ⟨k, hk⟩ := hpd
+  have hk0 : 0 < k := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at hk; omega)
+  rw [hk]
+  exact ES_scale (ES_prime_lt_120120 hp (hpn.trans_lt hb)) hp.pos hk0
+
+/-- Only primes at or beyond the certified interval can remain in the target. -/
+theorem erdos_242_iff_rigid_remaining_after_block :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 120120 ∈ remaining120120 → 120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining120120]
+  refine ⟨fun h p hp hm _ => h p hp hm, ?_⟩
+  intro h p hp hm
+  by_cases hl : p < 120120
+  · exact ES_prime_lt_120120 hp.1 hl
+  · exact h p hp hm (by omega)
+
+/-- A strict majority of a finite group is a multiplicative basis of order two. -/
+private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
+    (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
+    ∃ a ∈ S, ∃ b ∈ S, a * b = z := by
+  let f : Equiv.Perm G := (Equiv.inv G).trans (Equiv.mulLeft z)
+  by_contra h
+  have hd : Disjoint S (S.map f.toEmbedding) := by
+    apply Finset.disjoint_left.mpr
+    intro b hb hb'
+    obtain ⟨a, ha, he⟩ := Finset.mem_map.mp hb'
+    exact h ⟨b, hb, a, ha, by
+      change f a = b at he
+      rw [← he]
+      change (z * a⁻¹) * a = z
+      simp [mul_assoc]⟩
+  have hle := Finset.card_le_univ (S ∪ S.map f.toEmbedding)
+  rw [Finset.card_union_of_disjoint hd, Finset.card_map] at hle
+  omega
+
+/-- Lift a majority of divisor residues of `x` to every unit residue using
+products of two divisors. These products divide `x^2`. -/
+theorem square_divisor_of_majority_residues {r x : ℕ} [Fact r.Prime]
+    (S : Finset (ZMod r)ˣ) (hS : r - 1 < 2 * S.card)
+    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r))
+    (z : (ZMod r)ˣ) :
+    ∃ d : ℕ, 0 < d ∧ d ∣ x ^ 2 ∧ (d : ZMod r) = (z : ZMod r) := by
+  have hcard : Fintype.card (ZMod r)ˣ < 2 * S.card := by
+    simpa only [ZMod.card_units] using hS
+  obtain ⟨a, ha, b, hb, hz⟩ := majority_products S hcard z
+  obtain ⟨u, hu, hud, heu⟩ := hlift a ha
+  obtain ⟨v, hv, hvd, hev⟩ := hlift b hb
+  refine ⟨u * v, Nat.mul_pos hu hv, by simpa [pow_two] using Nat.mul_dvd_mul hud hvd, ?_⟩
+  rw [Nat.cast_mul, heu, hev]
+  exact congrArg (fun g : (ZMod r)ˣ => (g : ZMod r)) hz
+
+/-- A strict majority of unit residues among the divisors of `x` supplies
+one witness for each branch at the same prime offset. The divisors may differ. -/
+theorem both_offset_branches_of_majority {r x : ℕ} [Fact r.Prime]
+    (hx : (x : ZMod r) ≠ 0) (h4 : (4 : ZMod r) ≠ 0)
+    (S : Finset (ZMod r)ˣ) (hS : r - 1 < 2 * S.card)
+    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r)) :
+    ∃ d e : ℕ, 0 < d ∧ d ∣ x ^ 2 ∧ r ∣ x + d ∧
+      0 < e ∧ e ∣ x ^ 2 ∧ r ∣ 4 * e + 1 := by
+  let z₁ := Units.mk0 (-(x : ZMod r)) (neg_ne_zero.mpr hx)
+  let z₂ := Units.mk0 (-(4 : ZMod r)⁻¹) (neg_ne_zero.mpr (inv_ne_zero h4))
+  obtain ⟨d, hd, hdx, hdz⟩ := square_divisor_of_majority_residues S hS hlift z₁
+  obtain ⟨e, he, hex, hez⟩ := square_divisor_of_majority_residues S hS hlift z₂
+  have hdz' : (d : ZMod r) = -(x : ZMod r) := hdz
+  have hez' : (e : ZMod r) = -(4 : ZMod r)⁻¹ := hez
+  refine ⟨d, e, hd, hdx, ?_, he, hex, ?_⟩
+  · apply (ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mp
+    rw [Nat.cast_add, hdz', add_neg_cancel]
+  · apply (ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mp
+    push_cast
+    rw [hez', mul_neg, mul_inv_cancel₀ h4]
+    simp
+
+/-- The candidate `5569` has both branches at offset `7`, with potentially
+different divisors. This does not contradict `no_simultaneous_witness_5569`. -/
+theorem offset7_both_branches_5569 :
+    ∃ d e : ℕ, 0 < d ∧ d ∣ 1394 ^ 2 ∧ 7 ∣ 1394 + d ∧
+      0 < e ∧ e ∣ 1394 ^ 2 ∧ 7 ∣ 4 * e + 1 := by
+  letI : Fact (Nat.Prime 7) := ⟨by decide⟩
+  let u₁ := ZMod.unitOfCoprime (n := 7) 1 (by decide)
+  let u₂ := ZMod.unitOfCoprime (n := 7) 2 (by decide)
+  let u₃ := ZMod.unitOfCoprime (n := 7) 17 (by decide)
+  let u₄ := ZMod.unitOfCoprime (n := 7) 34 (by decide)
+  let S : Finset (ZMod 7)ˣ := {u₁, u₂, u₃, u₄}
+  apply both_offset_branches_of_majority (r := 7) (x := 1394) (by decide) (by decide) S
+  · decide
+  · intro a ha
+    simp only [S, Finset.mem_insert, Finset.mem_singleton] at ha
+    rcases ha with rfl | rfl | rfl | rfl
+    · exact ⟨1, by decide, by decide, rfl⟩
+    · exact ⟨2, by decide, by decide, rfl⟩
+    · exact ⟨17, by decide, by decide, rfl⟩
+    · exact ⟨34, by decide, by decide, rfl⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3337,6 +3527,10 @@ theorem product_false_positive_5569_offset55 :
 #print axioms prime_power_offset_product_iff
 #print axioms ES_of_short_prime_power_product
 #print axioms product_false_positive_5569_offset55
+#print axioms erdos_242_lt_120120
+#print axioms erdos_242_iff_rigid_remaining_after_block
+#print axioms both_offset_branches_of_majority
+#print axioms offset7_both_branches_5569
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
