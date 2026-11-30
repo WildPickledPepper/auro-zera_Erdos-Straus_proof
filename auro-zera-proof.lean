@@ -2894,6 +2894,150 @@ theorem erdos_242_iff_rigid_short_offset_branches :
   exact ⟨fun h p hp => (ES_iff_short_offset_branches hp.1 (h4 p hp)).mp (h p hp),
     fun h p hp => (ES_iff_short_offset_branches hp.1 (h4 p hp)).mpr (h p hp)⟩
 
+inductive ResidueRule where
+  | weighted (a u r c : ℕ)
+  | unweighted (t u d c : ℕ)
+
+def ResidueRule.period : ResidueRule → ℕ
+  | .weighted a u _ _ => 4 * a * u
+  | .unweighted _ _ d _ => d
+
+def ResidueRule.residue : ResidueRule → ℕ
+  | .weighted _ _ _ c | .unweighted _ _ _ c => c
+
+def ResidueRule.matches (p : ℕ) (w : ResidueRule) : Bool :=
+  p % w.period == w.residue
+
+def ResidueRule.valid : ResidueRule → Bool
+  | .weighted a u r c => decide (0 < a ∧ 0 < u ∧ 0 < r ∧
+      r ∣ 4 * a * u ^ 2 + 1 ∧ 4 * a * u ∣ c + r)
+  | .unweighted t u d c => decide (0 < t ∧ 0 < u ∧
+      d % (4 * t * u) = 4 * t * u - 1 ∧ d ∣ c * t + u)
+
+private theorem ResidueRule.sound {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (w : ResidueRule) (hw : w.valid = true) (hm : w.matches p = true) : ES p := by
+  apply (ES_iff_dual_divisor hp hp4).mpr
+  cases w with
+  | weighted a u r c =>
+    unfold ResidueRule.valid at hw
+    obtain ⟨ha, hu, hr, hdr, hdc⟩ := of_decide_eq_true hw
+    have hpc : p % (4 * a * u) = c := beq_iff_eq.mp hm
+    have he : (p + r) % (4 * a * u) = 0 := by
+      rw [← Nat.mod_add_mod p (4 * a * u) r, hpc]
+      exact Nat.dvd_iff_mod_eq_zero.mp hdc
+    exact Or.inr ⟨a, u, r, ha, hu, hr, hdr, Nat.dvd_iff_mod_eq_zero.mpr he⟩
+  | unweighted t u d c =>
+    unfold ResidueRule.valid at hw
+    obtain ⟨ht, hu, hmod, hdc⟩ := of_decide_eq_true hw
+    have hpc : p % d = c := beq_iff_eq.mp hm
+    have hpc' : p ≡ c [MOD d] := hpc ▸ (Nat.mod_modEq p d).symm
+    have hdu := (((hpc'.mul_right t).add_right u).dvd_iff (dvd_refl d)).mpr hdc
+    exact Or.inl ⟨t, u, d, ht, hu, hdu, hmod⟩
+
+private def rules9240 : List ResidueRule :=
+  [.unweighted 3 1 11 7, .unweighted 1 3 11 8, .weighted 33 2 23 241,
+   .unweighted 2 7 55 24, .unweighted 7 2 55 39,
+   .weighted 11 35 339 1201, .weighted 11 35 159 1381]
+
+private def rules120120 : List ResidueRule :=
+  [.weighted 26 1 15 89, .weighted 26 1 7 97,
+   .weighted 195 1 71 709, .weighted 195 1 11 769,
+   .weighted 91 2 47 681, .weighted 91 2 31 697,
+   .weighted 91 5 479 1341, .weighted 91 5 19 1801,
+   .unweighted 9 4 143 79, .unweighted 4 9 143 105,
+   .unweighted 18 2 143 127, .unweighted 2 18 143 134,
+   .weighted 13 11 203 369, .weighted 13 11 31 541,
+   .weighted 13 55 8279 301, .weighted 13 55 19 2841,
+   .weighted 13 231 33431 2605, .weighted 13 231 83 11929,
+   .weighted 858 5 359 16801, .weighted 858 5 239 16921,
+   .weighted 11 91 13495 2521, .weighted 11 91 27 3977,
+   .weighted 429 7 335 11677, .weighted 429 7 251 11761,
+   .weighted 858 7 1007 23017, .weighted 858 7 167 23857]
+
+private def hard840 : List ℕ := [1, 121, 169, 289, 361, 529]
+
+private def liftResidues (m k : ℕ) (cs : List ℕ) : List ℕ :=
+  cs.flatMap fun c => (List.range k).map fun j => c + m * j
+
+def remaining9240 : List ℕ :=
+  (liftResidues 840 11 hard840).filter fun c => c % 11 != 0 && !(rules9240.any (ResidueRule.matches c))
+
+def remaining120120 : List ℕ :=
+  (liftResidues 9240 13 remaining9240).filter fun c =>
+    c % 13 != 0 && !(rules120120.any (ResidueRule.matches c))
+
+private theorem rules9240_checked :
+    rules9240.all (fun w => w.valid && decide (w.period ∣ 9240)) = true := by decide
+
+private theorem rules120120_checked :
+    rules120120.all (fun w => w.valid && decide (w.period ∣ 120120)) = true := by decide
+
+private theorem mem_liftResidues {m k c : ℕ} {cs : List ℕ} (hm : 0 < m)
+    (hc : c < m * k) (h : c % m ∈ cs) : c ∈ liftResidues m k cs := by
+  apply List.mem_flatMap.mpr
+  refine ⟨c % m, h, List.mem_map.mpr ⟨c / m, ?_, Nat.mod_add_div c m⟩⟩
+  exact List.mem_range.mpr ((Nat.div_lt_iff_lt_mul hm).mpr (by simpa [Nat.mul_comm] using hc))
+
+private theorem prime_mod_ne_zero_of_lt {p q : ℕ} (hp : p.Prime)
+    (hq : 1 < q) (hqp : q < p) : p % q ≠ 0 := by
+  intro h
+  rcases hp.eq_one_or_self_of_dvd q (Nat.dvd_iff_mod_eq_zero.mpr h) with h | h <;> omega
+
+private theorem es_of_checked_rule {p m : ℕ} {rules : List ResidueRule} (hp : p.Prime)
+    (hp4 : p % 4 = 1) (hcheck : rules.all (fun w => w.valid && decide (w.period ∣ m)) = true)
+    (hmatch : rules.any (ResidueRule.matches (p % m)) = true) : ES p := by
+  obtain ⟨w, hw, hm⟩ := List.any_eq_true.mp hmatch
+  have hchecks := List.all_eq_true.mp hcheck w hw
+  rw [Bool.and_eq_true] at hchecks
+  obtain ⟨hv, hperiod⟩ := hchecks
+  have he : (p % m) % w.period = p % w.period :=
+    Nat.mod_mod_of_dvd _ (of_decide_eq_true hperiod)
+  apply w.sound hp hp4 hv
+  simpa only [ResidueRule.matches, he] using hm
+
+theorem es_or_remaining120120 {p : ℕ} (hp : p.Prime) (hp13 : 13 < p)
+    (hhard : p % 840 ∈ hard840) : ES p ∨ p % 120120 ∈ remaining120120 := by
+  have hp4 : p % 4 = 1 := by
+    simp [hard840] at hhard
+    rcases hhard with h | h | h | h | h | h <;> omega
+  by_cases h9 : rules9240.any (ResidueRule.matches (p % 9240)) = true
+  · exact Or.inl (es_of_checked_rule hp hp4 rules9240_checked h9)
+  by_cases h12 : rules120120.any (ResidueRule.matches (p % 120120)) = true
+  · exact Or.inl (es_of_checked_rule hp hp4 rules120120_checked h12)
+  have hs9 : p % 9240 ∈ remaining9240 := by
+    unfold remaining9240
+    apply List.mem_filter.mpr
+    refine ⟨mem_liftResidues (by decide) (show p % 9240 < 9240 from Nat.mod_lt p (by decide)) ?_, ?_⟩
+    · rwa [Nat.mod_mod_of_dvd _ (by decide : 840 ∣ 9240)]
+    · have h11 := prime_mod_ne_zero_of_lt hp (q := 11) (by decide) (by omega)
+      simp [Nat.mod_mod_of_dvd _ (by decide : 11 ∣ 9240), h11, h9]
+  right
+  unfold remaining120120
+  apply List.mem_filter.mpr
+  refine ⟨mem_liftResidues (by decide) (show p % 120120 < 120120 from Nat.mod_lt p (by decide)) ?_, ?_⟩
+  · rwa [Nat.mod_mod_of_dvd _ (by decide : 9240 ∣ 120120)]
+  · have h13 := prime_mod_ne_zero_of_lt hp (q := 13) (by decide) hp13
+    simp [Nat.mod_mod_of_dvd _ (by decide : 13 ∣ 120120), h13, h12]
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+theorem checked_residue_counts : remaining9240.length = 34 ∧ remaining120120.length = 246 :=
+  ⟨by rfl, by rfl⟩
+
+/-- A residue-certified reduction of the ordered conjecture. -/
+theorem erdos_242_iff_rigid_remaining120120 :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 120120 ∈ remaining120120 → ES p) := by
+  rw [erdos_242_iff_rigid]
+  refine ⟨fun h p hp _ => h p hp, ?_⟩
+  intro h p hp
+  have hhard := hp.2.2.1
+  have hp2 := hp.1.two_le
+  have hp13 : 13 < p := by rcases hhard with hs | hs | hs | hs | hs | hs <;> omega
+  have hh : p % 840 ∈ hard840 := by simpa [hard840] using hhard
+  exact (es_or_remaining120120 hp.1 hp13 hh).elim id (h p hp)
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2930,6 +3074,8 @@ theorem erdos_242_iff_rigid_short_offset_branches :
 #print axioms offset55_only_unweighted_2521
 #print axioms offset87_only_weighted_2521
 #print axioms erdos_242_iff_rigid_short_offset_branches
+#print axioms checked_residue_counts
+#print axioms erdos_242_iff_rigid_remaining120120
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
