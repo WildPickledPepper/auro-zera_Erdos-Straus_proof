@@ -56,6 +56,7 @@ import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.NumberTheory.SumTwoSquares
+import Mathlib.NumberTheory.PrimesCongruentOne
 import Mathlib.Data.Nat.GCD.Basic
 import Mathlib.Data.Nat.ModEq
 import Mathlib.Data.Rat.Defs
@@ -2334,6 +2335,148 @@ theorem erdos_242_iff_rigid_short_factor :
   exact ⟨fun h p hp => (ES_iff_short_factor hp.1 (h4 p hp)).mp (h p hp),
     fun h p hp => (ES_iff_short_factor hp.1 (h4 p hp)).mpr (h p hp)⟩
 
+/-- The two primitive branches after eliminating the offset and writing
+`x = a*u*v`. The free divisor `v` is not bounded by the template. -/
+def FactorTemplate (p a u v t : ℕ) : Prop :=
+  (4 * a * u * t - 1) * v = p * t + u ∨
+  (4 * a * u * t - 1) * v = p * (t + u)
+
+private theorem template_denominator_gt {a u t : ℕ} (ha : 0 < a)
+    (hu : 0 < u) (ht : 0 < t) : t + u < 4 * a * u * t - 1 := by
+  have h₁ := Nat.mul_le_mul_left u (show 1 ≤ t by omega)
+  have h₂ := Nat.mul_le_mul_right t (show 1 ≤ u by omega)
+  have h₃ := Nat.mul_le_mul_right (u * t) (show 1 ≤ a by omega)
+  have h₄ : 4 * a * u * t = 4 * (a * (u * t)) := by ring
+  simp only [one_mul, mul_one] at h₁ h₂ h₃
+  have h₅ : 0 < u * t := Nat.mul_pos hu ht
+  omega
+
+theorem ES_iff_factor_template {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ES p ↔ ∃ a u v t : ℕ, 0 < a ∧ 0 < u ∧ 0 < v ∧ 0 < t ∧ FactorTemplate p a u v t := by
+  constructor
+  · intro hs
+    obtain ⟨r, x, u, v, hr, _, hx, hu, hv, _, hd, hsum⟩ :=
+      (ES_iff_primitive_pair_on_x hp hp4).mp hs
+    obtain ⟨a, ha⟩ := hd
+    have hapos : 0 < a := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at ha; omega)
+    rcases hsum with hsum | hsum <;> obtain ⟨t, ht⟩ := hsum
+    all_goals
+      have htpos : 0 < t := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at ht; omega)
+      refine ⟨a, u, v, t, hapos, hu, hv, htpos, ?_⟩
+      have hD : 4 * a * u * t - 1 + 1 = 4 * a * u * t := by
+        have := template_denominator_gt hapos hu htpos
+        omega
+      have hre : (4 * a * u * t - 1) * v + v = (4 * x) * t := by
+        calc
+          _ = (4 * a * u * t - 1 + 1) * v := by ring
+          _ = (4 * x) * t := by rw [hD, ha]; ring
+      rw [hx, Nat.add_mul, ← ht] at hre
+    · exact Or.inl (by omega)
+    · right
+      rw [Nat.mul_add]
+      omega
+  · rintro ⟨a, u, v, t, ha, hu, hv, ht, h⟩
+    let x := u * v * a
+    let D := 4 * a * u * t - 1
+    have hD : D + 1 = 4 * a * u * t := by
+      have := template_denominator_gt ha hu ht
+      dsimp [D]; omega
+    have hvx : v ∣ x := (Nat.dvd_mul_left v u).trans (Nat.dvd_mul_right (u * v) a)
+    have hux : u ∣ x := (Nat.dvd_mul_right u v).trans (Nat.dvd_mul_right (u * v) a)
+    have hcalc : D * v + v = (4 * x) * t := by
+      calc
+        _ = (D + 1) * v := by ring
+        _ = _ := by rw [hD]; dsimp [x]; ring
+    rcases h with h | h
+    all_goals
+      change D * v = _ at h
+      have hpos : p * t < (4 * x) * t := by
+        rw [← hcalc, h]
+        try rw [Nat.mul_add]
+        omega
+      have hpx : p < 4 * x := Nat.lt_of_mul_lt_mul_right hpos
+      let r := 4 * x - p
+      have hr : 0 < r := by dsimp [r]; omega
+      have hx : 4 * x = p + r := by dsimp [r]; omega
+      rw [hx, Nat.add_mul, h] at hcalc
+    · exact es_divisor_pair p r x u v hp.pos hr hx hu hv
+        (Dvd.dvd.mul_left hux p) (Dvd.dvd.mul_left hvx p) ⟨t, by omega⟩
+    · rw [Nat.mul_add] at hcalc
+      exact es_divisor_pair p r x (p * u) v hp.pos hr hx (Nat.mul_pos hp.pos hu) hv
+        (Nat.mul_dvd_mul (dvd_refl p) hux) (Dvd.dvd.mul_left hvx p) ⟨t, by omega⟩
+
+/-- For the weighted template, `p` itself must divide the template modulus. -/
+theorem weighted_template_prime_dvd {p a u v t : ℕ} (hp : p.Prime) (ha : 0 < a)
+    (hu : 0 < u) (ht : 0 < t) (h : (4 * a * u * t - 1) * v = p * (t + u)) :
+    p ∣ 4 * a * u * t - 1 := by
+  let D := 4 * a * u * t - 1
+  change D * v = p * (t + u) at h
+  have hlt : t + u < D := template_denominator_gt ha hu ht
+  have hd : p ∣ D * v := ⟨t + u, h⟩
+  rcases hp.dvd_mul.mp hd with hd | hv
+  · exact hd
+  · obtain ⟨w, hw⟩ := hv
+    have hw' : D * w = t + u := Nat.eq_of_mul_eq_mul_left hp.pos (by rw [hw] at h; linear_combination h)
+    have hw0 : 0 < w := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at hw'; omega)
+    have hle := Nat.mul_le_mul_left D (show 1 ≤ w by omega)
+    rw [mul_one, hw'] at hle
+    omega
+
+private theorem no_template_one_mod {p a u v t : ℕ} (ha : 0 < a) (hu : 0 < u)
+    (ht : 0 < t) (hp : p ≡ 1 [MOD 4 * a * u * t - 1]) :
+    ¬ FactorTemplate p a u v t := by
+  let D := 4 * a * u * t - 1
+  have hlt : t + u < D := template_denominator_gt ha hu ht
+  intro h
+  have hd : D ∣ t + u := by
+    rcases h with h | h
+    · have hh : p * t + u ≡ t + u [MOD D] := by
+        simpa using (hp.mul_right t).add_right u
+      exact (hh.dvd_iff (dvd_refl D)).mp ⟨v, h.symm⟩
+    · have hh : p * (t + u) ≡ t + u [MOD D] := by
+        simpa using hp.mul_right (t + u)
+      exact (hh.dvd_iff (dvd_refl D)).mp ⟨v, h.symm⟩
+  have hle : D ≤ t + u := Nat.le_of_dvd (by omega) hd
+  omega
+
+/-- A search that gives a common bound to `a`, `u` and `t` misses arbitrarily
+large primes in the hard class `1 mod 840`, even with no bound on `v`. -/
+theorem hard_primes_evade_bounded_templates (B N : ℕ) :
+    ∃ p : ℕ, p.Prime ∧ N < p ∧ p % 840 = 1 ∧
+      ∀ a u v t : ℕ, 0 < a → 0 < u → 0 < t →
+        a ≤ B → u ≤ B → t ≤ B → ¬ FactorTemplate p a u v t := by
+  let M := 840 * Nat.factorial (4 * B ^ 3)
+  have hM : M ≠ 0 := (Nat.mul_pos (by decide) (Nat.factorial_pos _)).ne'
+  obtain ⟨p, hp, hpn, hmod⟩ := Nat.exists_prime_gt_modEq_one N hM
+  have h840 : 840 ∣ M := Nat.dvd_mul_right _ _
+  have hp840 := hmod.of_dvd h840
+  refine ⟨p, hp, hpn, hp840, ?_⟩
+  intro a u v t ha hu ht haB huB htB
+  let D := 4 * a * u * t - 1
+  have hDp : 0 < D := by have := template_denominator_gt ha hu ht; omega
+  have hbound : 4 * a * u * t ≤ 4 * B ^ 3 := by
+    calc
+      _ = 4 * (a * u * t) := by ring
+      _ ≤ 4 * (B * B * B) :=
+        Nat.mul_le_mul_left _ (Nat.mul_le_mul (Nat.mul_le_mul haB huB) htB)
+      _ = _ := by ring
+  have hDB : D ≤ 4 * B ^ 3 := by dsimp [D]; omega
+  have hDM : D ∣ M :=
+    (Nat.dvd_factorial hDp hDB).trans (Nat.dvd_mul_left _ _)
+  exact no_template_one_mod ha hu ht (hmod.of_dvd hDM)
+
+/-- The template equations give an exact proof target for the rigid primes. -/
+theorem erdos_242_iff_rigid_template :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → ∃ a u v t : ℕ,
+        0 < a ∧ 0 < u ∧ 0 < v ∧ 0 < t ∧ FactorTemplate p a u v t) := by
+  rw [erdos_242_iff_rigid]
+  have h4 (p : ℕ) (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  exact ⟨fun h p hp => (ES_iff_factor_template hp.1 (h4 p hp)).mp (h p hp),
+    fun h p hp => (ES_iff_factor_template hp.1 (h4 p hp)).mpr (h p hp)⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2355,6 +2498,10 @@ theorem erdos_242_iff_rigid_short_factor :
 #print axioms first_denominator_lt_half_prime
 #print axioms ES_iff_short_factor
 #print axioms erdos_242_iff_rigid_short_factor
+#print axioms ES_iff_factor_template
+#print axioms weighted_template_prime_dvd
+#print axioms hard_primes_evade_bounded_templates
+#print axioms erdos_242_iff_rigid_template
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
