@@ -1859,6 +1859,178 @@ theorem ES_iff_primitive_pair_on_x {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
     · exact es_divisor_pair p r x (p * u) v hp.pos hr hx (Nat.mul_pos hp.pos hu) hv
         (Nat.mul_dvd_mul (dvd_refl p) huX) (Dvd.dvd.mul_left hvX p) hsum
 
+private def scanPositive (f : ℕ → Bool) : ℕ → Bool
+  | 0 => false
+  | n + 1 => f (n + 1) || scanPositive f n
+
+private theorem scanPositive_of_hit {f : ℕ → Bool} {n b : ℕ}
+    (hn : 0 < n) (hb : n ≤ b) (hh : f n = true) : scanPositive f b = true := by
+  induction b with
+  | zero => omega
+  | succ b ih =>
+    rw [scanPositive, Bool.or_eq_true]
+    by_cases he : n = b + 1
+    · exact Or.inl (he ▸ hh)
+    · exact Or.inr (ih (by omega))
+
+private def ed1Residue2521 (r d : ℕ) : Bool :=
+  (d + 1) % r == 0 || (2521 * d + 1) % r == 0
+
+private def ed1Small2521 (k : ℕ) : Bool :=
+  let r := 4 * k - 1
+  let x := 630 + k
+  scanPositive (fun a => (x % a == 0) &&
+    (ed1Residue2521 r a || ed1Residue2521 r (x / a))) 36
+
+private def ed1Large2521 : Bool :=
+  scanPositive (fun k =>
+    let q := 4 * k - 1
+    let c := (2521 * 2521 * k) % q
+    -- Because 4*k = q+1, only l = q*m-c can have q | 2521^2+4*l.
+    scanPositive (fun m =>
+      let l := q * m - c
+      let s := 2521 * 2521 + 4 * l
+      if s % q != 0 then false else
+        let r := s / q
+        let N := 2521 * ((2521 + r) / 4)
+        (r > 2522) && (N % l == 0) && ((N / l + 1) % r == 0))
+      (1260 / q + 1)) 630
+
+private theorem ed1_small_hit2521 {r d : ℕ}
+    (hr : r % 4 = 3) (hle : r ≤ 2522)
+    (hd : d ∣ 2521 * ((2521 + r) / 4)) (hs : r ∣ d + 1) :
+    scanPositive ed1Small2521 630 = true := by
+  let k := (r + 1) / 4
+  have hk : 0 < k := by dsimp [k]; omega
+  have hk630 : k ≤ 630 := by dsimp [k]; omega
+  have hrk : 4 * k - 1 = r := by dsimp [k]; omega
+  have hxk : (2521 + r) / 4 = 630 + k := by dsimp [k]; omega
+  have hp : Nat.Prime 2521 := by norm_num
+  obtain ⟨c, b, hc, hb, hcb⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  rw [hxk] at hb
+  have hres : ed1Residue2521 r b = true := by
+    unfold ed1Residue2521
+    rw [Bool.or_eq_true]
+    rcases hp.eq_one_or_self_of_dvd c hc with h | h
+    · left
+      have hdb : d = b := by simpa [h] using hcb
+      rw [hdb, Nat.dvd_iff_mod_eq_zero] at hs
+      simp [hs]
+    · right
+      have hdb : d = 2521 * b := by simpa [h] using hcb
+      rw [hdb, Nat.dvd_iff_mod_eq_zero] at hs
+      simp [hs]
+  apply scanPositive_of_hit hk hk630
+  unfold ed1Small2521
+  rw [hrk]
+  obtain ⟨a, ha⟩ := hb
+  have hapos : 0 < a := Nat.pos_of_ne_zero (fun h => by rw [h, Nat.mul_zero] at ha; omega)
+  have hbpos : 0 < b := Nat.pos_of_ne_zero (fun h => by rw [h, Nat.zero_mul] at ha; omega)
+  by_cases hble : b ≤ 36
+  · apply scanPositive_of_hit hbpos hble
+    have hbm : (630 + k) % b = 0 := Nat.dvd_iff_mod_eq_zero.mp ⟨a, ha⟩
+    simp [hbm, hres]
+  · have hale : a ≤ 36 := by
+      by_contra hh
+      have hlarge := Nat.mul_le_mul (show 37 ≤ b by omega) (show 37 ≤ a by omega)
+      change 1369 ≤ b * a at hlarge
+      omega
+    apply scanPositive_of_hit hapos hale
+    have hae : 630 + k = a * b := by rw [ha, Nat.mul_comm]
+    have ham : (630 + k) % a = 0 := Nat.dvd_iff_mod_eq_zero.mp ⟨b, hae⟩
+    have haq : (630 + k) / a = b := by rw [hae, Nat.mul_div_cancel_left _ hapos]
+    simp [ham, haq, hres]
+
+private theorem ed1_large_hit2521 {r d : ℕ}
+    (hr : r % 4 = 3) (hlt : 2522 < r)
+    (hd : d ∣ 2521 * ((2521 + r) / 4)) (hs : r ∣ d + 1) :
+    ed1Large2521 = true := by
+  obtain ⟨_, _, _, hlarge⟩ := ed1_offset_bounds (p := 2521) (by decide) (by decide) hr hd hs
+  obtain ⟨l, hl, hll, hN, hdiv⟩ := hlarge hlt
+  obtain ⟨q, hq⟩ := hdiv
+  have hq0 : 0 < q := Nat.pos_of_ne_zero (fun h => by rw [h, Nat.mul_zero] at hq; omega)
+  have hql : q ≤ 2521 := by
+    by_contra hh
+    have hlarge' := Nat.mul_le_mul (show 2522 ≤ r by omega) (show 2522 ≤ q by omega)
+    change 6360484 ≤ r * q at hlarge'
+    omega
+  have hq4 : q % 4 = 3 := by
+    have hm := congrArg (fun n : ℕ => n % 4) hq
+    have hsm : (2521 * 2521 + 4 * l) % 4 = 1 := by omega
+    change (2521 * 2521 + 4 * l) % 4 = (r * q) % 4 at hm
+    rw [hsm, Nat.mul_mod r q 4, hr] at hm
+    omega
+  let k := (q + 1) / 4
+  have hk : 0 < k := by dsimp [k]; omega
+  have hk630 : k ≤ 630 := by dsimp [k]; omega
+  have hqk : 4 * k - 1 = q := by dsimp [k]; omega
+  let c := (2521 * 2521 * k) % q
+  have hkc : q ∣ 2521 * 2521 * k + l := by
+    have hs := (show q ∣ 2521 * 2521 + 4 * l from ⟨r, by rw [hq, Nat.mul_comm]⟩)
+    have hu := Dvd.dvd.mul_right hs k
+    have he : (2521 * 2521 + 4 * l) * k = q * l + (2521 * 2521 * k + l) := by
+      have hqk' : 4 * k = q + 1 := by omega
+      calc
+        (2521 * 2521 + 4 * l) * k = 2521 * 2521 * k + (4 * k) * l := by ring
+        _ = _ := by rw [hqk']; ring
+    rw [he] at hu
+    exact (Nat.dvd_add_iff_right (Nat.dvd_mul_right q l)).mpr hu
+  have hcd : q ∣ c + l := by
+    rw [Nat.dvd_iff_mod_eq_zero] at hkc ⊢
+    simpa [c, Nat.mod_add_mod] using hkc
+  obtain ⟨m, hm⟩ := hcd
+  have hm0 : 0 < m := Nat.pos_of_ne_zero (fun h => by rw [h, Nat.mul_zero] at hm; omega)
+  have hcl : c < q := Nat.mod_lt _ hq0
+  have hmb : m ≤ 1260 / q + 1 := by
+    have hmq : m * q ≤ 1260 + q := by rw [Nat.mul_comm, ← hm]; omega
+    have hmq' := (Nat.le_div_iff_mul_le hq0).mpr hmq
+    rw [show 1260 + q = 1260 + q * 1 by simp, Nat.add_mul_div_left _ _ hq0] at hmq'
+    exact hmq'
+  have hml : q * m - c = l := by omega
+  unfold ed1Large2521
+  apply scanPositive_of_hit hk hk630
+  rw [hqk]
+  apply scanPositive_of_hit hm0 hmb
+  change (if (2521 * 2521 + 4 * (q * m - c)) % q != 0 then false else _) = true
+  rw [hml]
+  have hqs : 2521 * 2521 + 4 * l = q * r := by rw [hq, Nat.mul_comm]
+  have hqm : (2521 * 2521 + 4 * l) % q = 0 := Nat.dvd_iff_mod_eq_zero.mp ⟨r, hqs⟩
+  have hqr : (2521 * 2521 + 4 * l) / q = r := by rw [hqs, Nat.mul_div_cancel_left _ hq0]
+  have hlm : (2521 * ((2521 + r) / 4)) % l = 0 :=
+    Nat.dvd_iff_mod_eq_zero.mp ⟨d, by rw [hN, Nat.mul_comm]⟩
+  have hld : 2521 * ((2521 + r) / 4) / l = d := by rw [hN, Nat.mul_div_cancel _ hl]
+  have hsm := Nat.dvd_iff_mod_eq_zero.mp hs
+  simp [hqm, hqr, hlt, hlm, hld, hsm]
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 0 in
+private theorem ed1_small_none2521 : scanPositive ed1Small2521 630 = false := by rfl
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 0 in
+private theorem ed1_large_none2521 : ed1Large2521 = false := by rfl
+
+/-- `2521` is covered by the factorized exact-pair branch with `(a,k,e) = (11,2,29)`. -/
+theorem ES_2521_via_exact_pair : ES 2521 := by
+  have hp : Nat.Prime 2521 := by norm_num
+  obtain ⟨hd, he4, hm, hc⟩ :=
+    (exact_pair_iff_factorized (k := 2) (e := 29) hp
+      (by decide) (by decide) (by decide)).mpr ⟨11, by decide, by decide⟩
+  exact ES_of_u_k_family 2521 2 29 hp.pos (by decide) (by decide) (by decide) hd he4 hm hc
+
+/-- ED1 is not universal, even allowing every offset, while `ES 2521` holds. -/
+theorem no_ED1_2521 :
+    (¬ ∃ r d : ℕ, r % 4 = 3 ∧ d ∣ 2521 * ((2521 + r) / 4) ∧ r ∣ d + 1) ∧ ES 2521 := by
+  refine ⟨?_, ES_2521_via_exact_pair⟩
+  rintro ⟨r, d, hr, hd, hs⟩
+  by_cases hle : r ≤ 2522
+  · have hh := ed1_small_hit2521 hr hle hd hs
+    rw [ed1_small_none2521] at hh
+    contradiction
+  · have hh := ed1_large_hit2521 hr (by omega) hd hs
+    rw [ed1_large_none2521] at hh
+    contradiction
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -1872,6 +2044,7 @@ theorem ES_iff_primitive_pair_on_x {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
 #print axioms ES_iff_primitive_pair
 #print axioms erdos_242_iff_rigidDivisorExistence
 #print axioms ES_iff_primitive_pair_on_x
+#print axioms no_ED1_2521
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
