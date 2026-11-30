@@ -3151,6 +3151,89 @@ theorem remaining120120_has_arbitrarily_large_solutions {c : ℕ}
     _ = c := Nat.mod_eq_of_lt hclt
   exact ⟨p, r, x, d, hp, hN, hmod, h⟩
 
+/-- Simultaneous witnesses force the offset to divide `p-1`. This extra
+restriction is not required when only one branch is used. -/
+theorem simultaneous_offset_iff {p r x d : ℕ}
+    (hp4 : p % 4 = 1) (hx : 4 * x = p + r) :
+    (r ∣ x + d ∧ r ∣ 4 * d + 1) ↔ (r ∣ p - 1 ∧ r ∣ 4 * d + 1) := by
+  have hr4 : r % 4 = 3 := by omega
+  have hcop2 : (2 : ℕ).Coprime r := Nat.prime_two.coprime_iff_not_dvd.mpr (by
+    intro h
+    have := Nat.dvd_iff_mod_eq_zero.mp h
+    omega)
+  have hcop4 : r.Coprime 4 := hcop2.symm.pow_right 2
+  have he : 4 * (x + d) = (p - 1) + (4 * d + 1) + r := by
+    rw [Nat.mul_add, hx]
+    omega
+  constructor
+  · rintro ⟨h, hw⟩
+    have h4 := Dvd.dvd.mul_left h 4
+    rw [he] at h4
+    exact ⟨(Nat.dvd_add_iff_left hw).mpr
+      ((Nat.dvd_add_iff_left (dvd_refl r)).mpr h4), hw⟩
+  · rintro ⟨h, hw⟩
+    have h4 : r ∣ 4 * (x + d) := by
+      rw [he]
+      exact (h.add hw).add (dvd_refl r)
+    exact ⟨hcop4.dvd_of_dvd_mul_left h4, hw⟩
+
+private theorem simultaneous_offset_candidates5569 {r : ℕ} (hr4 : r % 4 = 3)
+    (hd : r ∣ 5568) : r = 3 ∨ r = 87 := by
+  have hcop2 : (2 : ℕ).Coprime r := Nat.prime_two.coprime_iff_not_dvd.mpr (by
+    intro h
+    have := Nat.dvd_iff_mod_eq_zero.mp h
+    omega)
+  change r ∣ 2 ^ 6 * (3 * 29) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul
+    ((hcop2.symm.pow_right 6).dvd_of_dvd_mul_left hd)
+  rcases (show Nat.Prime 3 by decide).eq_one_or_self_of_dvd a ha with ha' | ha' <;>
+    rcases (show Nat.Prime 29 by decide).eq_one_or_self_of_dvd b hb with hb' | hb' <;>
+    subst a <;> subst b <;> norm_num at hr4 ⊢
+
+private theorem no_weighted5569_offset3 {d : ℕ} (hd : d ∣ 1393 ^ 2) :
+    ¬ (3 : ℕ) ∣ 4 * d + 1 := by
+  intro hs
+  change d ∣ 7 ^ 2 * 199 ^ 2 at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 7 by decide)).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 199 by norm_num)).mp hb
+  interval_cases i <;> interval_cases j <;> norm_num at hs
+
+private theorem no_weighted5569_offset87 {d : ℕ} (hd : d ∣ 1414 ^ 2) :
+    ¬ (87 : ℕ) ∣ 4 * d + 1 := by
+  intro hs
+  change d ∣ 2 ^ 2 * (7 ^ 2 * 101 ^ 2) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨c, e, hc, he, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 7 by decide)).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 101 by norm_num)).mp he
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at hs
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+/-- A prime in the current residue sieve has a solution but no simultaneous
+witness, even if the offset and divisor are unrestricted. -/
+theorem no_simultaneous_witness_5569 :
+    (5569 : ℕ).Prime ∧ 5569 % 120120 ∈ remaining120120 ∧ ES 5569 ∧
+      ¬ ∃ r x d : ℕ, 4 * x = 5569 + r ∧ d ∣ x ^ 2 ∧
+        r ∣ x + d ∧ r ∣ 4 * d + 1 := by
+  have hp : Nat.Prime 5569 := by norm_num
+  have hmem : 5569 % 120120 ∈ remaining120120 := by decide
+  have hES : ES 5569 := (ES_iff_short_offset_branches hp (by decide)).mpr
+    ⟨7, 1394, 34, by decide, by decide, by decide, by decide, by decide, Or.inl (by decide)⟩
+  refine ⟨hp, hmem, hES, ?_⟩
+  rintro ⟨r, x, d, hx, hd, hu, hw⟩
+  have hr4 : r % 4 = 3 := by omega
+  obtain ⟨hr, _⟩ := (simultaneous_offset_iff (by decide : 5569 % 4 = 1) hx).mp ⟨hu, hw⟩
+  rcases simultaneous_offset_candidates5569 hr4 hr with rfl | rfl
+  · have hx' : x = 1393 := by omega
+    subst x
+    exact no_weighted5569_offset3 hd hw
+  · have hx' : x = 1414 := by omega
+    subst x
+    exact no_weighted5569_offset87 hd hw
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3191,6 +3274,8 @@ theorem remaining120120_has_arbitrarily_large_solutions {c : ℕ}
 #print axioms erdos_242_iff_rigid_remaining120120
 #print axioms arbitrarily_large_primes_with_both_branches
 #print axioms remaining120120_has_arbitrarily_large_solutions
+#print axioms simultaneous_offset_iff
+#print axioms no_simultaneous_witness_5569
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
