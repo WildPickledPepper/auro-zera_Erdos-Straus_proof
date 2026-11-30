@@ -1312,66 +1312,76 @@ private theorem factor_algebra {r N y z d e : ℕ} (hy : r * y = N + d)
   have hz' : (r : ℤ) * z = (N : ℤ) + e := by exact_mod_cast hz
   linear_combination ((r : ℤ) * z - N) * hy' + (d : ℤ) * hz'
 
+private theorem ordered_factor_data {p x y z : ℕ} (hp : 2 < p)
+    (hx : 1 ≤ x) (hxy : x < y) (hyz : y < z)
+    (h : (4 / p : ℚ) = 1 / x + 1 / y + 1 / z) :
+    ∃ r d e : ℕ, 0 < r ∧ r ≤ 2 * p ∧ 4 * x = p + r ∧ r * y * z = p * x * (y + z) ∧
+      0 < d ∧ d ≤ e ∧ d * e = (p * x)^2 ∧ r ∣ (p * x + d) ∧ r ∣ (p * x + e) := by
+  have hpq : (0 : ℚ) < p := by exact_mod_cast (show 0 < p by omega)
+  have hxq : (0 : ℚ) < x := by exact_mod_cast (show 0 < x by omega)
+  have hyq : (0 : ℚ) < y := by exact_mod_cast (show 0 < y by omega)
+  have hzq : (0 : ℚ) < z := by exact_mod_cast (show 0 < z by omega)
+  have hmin : (1 : ℚ) / x < 4 / p := by
+    rw [h]
+    linarith only [one_div_pos.mpr hyq, one_div_pos.mpr hzq]
+  have hmax : (4 : ℚ) / p ≤ 3 / x := by
+    have hy' : (1 : ℚ) / y ≤ 1 / x :=
+      div_le_div_of_nonneg_left (by norm_num) hxq (by exact_mod_cast hxy.le)
+    have hz' : (1 : ℚ) / z ≤ 1 / x :=
+      div_le_div_of_nonneg_left (by norm_num) hxq (by exact_mod_cast (hxy.trans hyz).le)
+    rw [h]
+    calc
+      (1 : ℚ) / x + 1 / y + 1 / z ≤ 1 / x + 1 / x + 1 / x := by linarith
+      _ = 3 / x := by ring
+  have hlo' : (p : ℚ) < 4 * x := by
+    simpa using (div_lt_div_iff₀ hxq hpq).mp hmin
+  have hhi' : (4 : ℚ) * x ≤ 3 * p := (div_le_div_iff₀ hpq hxq).mp hmax
+  have hlo : p < 4 * x := by exact_mod_cast hlo'
+  have hhi : 4 * x ≤ 3 * p := by exact_mod_cast hhi'
+  let r := 4 * x - p
+  have hr : 0 < r := by dsimp [r]; omega
+  have hrhi : r ≤ 2 * p := by dsimp [r]; omega
+  have hpxr : 4 * x = p + r := by dsimp [r]; omega
+  have hpxrq : (4 : ℚ) * x = (p : ℚ) + r := by exact_mod_cast hpxr
+  have hres : (r : ℚ) / ((p : ℚ) * x) = 1 / y + 1 / z := by
+    calc
+      (r : ℚ) / ((p : ℚ) * x) = 4 / p - 1 / x := by
+        field_simp
+        linarith only [hpxrq]
+      _ = 1 / y + 1 / z := by rw [h]; ring
+  have hNq : (0 : ℚ) < (p : ℚ) * x := mul_pos hpq hxq
+  have hyN' : (p : ℚ) * x < (r : ℚ) * y := by
+    have hlt : (1 : ℚ) / y < (r : ℚ) / ((p : ℚ) * x) := by
+      rw [hres]
+      linarith only [one_div_pos.mpr hzq]
+    simpa using (div_lt_div_iff₀ hyq hNq).mp hlt
+  have hyN : p * x < r * y := by exact_mod_cast hyN'
+  have hyz' : r * y ≤ r * z := Nat.mul_le_mul_left r hyz.le
+  let d := r * y - p * x
+  let e := r * z - p * x
+  have hy' : r * y = p * x + d := by dsimp [d]; omega
+  have hz' : r * z = p * x + e := by dsimp [e]; omega
+  have hcleared' : (r : ℚ) * y * z = (p : ℚ) * x * ((y : ℚ) + z) := by
+    field_simp at hres
+    nlinarith only [hres]
+  have hcleared : r * y * z = p * x * (y + z) := by exact_mod_cast hcleared'
+  have hclearedZ : (r : ℤ) * y * z = ((p * x : ℕ) : ℤ) * ((y : ℤ) + z) := by
+    exact_mod_cast hcleared
+  have hfac := factor_algebra hy' hz'
+  rw [hclearedZ, sub_self, mul_zero] at hfac
+  have hfacZ : (d : ℤ) * e = ((p * x : ℕ) : ℤ)^2 := sub_eq_zero.mp hfac.symm
+  have hfacN : d * e = (p * x)^2 := by exact_mod_cast hfacZ
+  exact ⟨r, d, e, hr, hrhi, hpxr, hcleared, by omega, by omega, hfacN,
+    ⟨y, hy'.symm⟩, ⟨z, hz'.symm⟩⟩
+
 theorem ES_iff_boundedFactors {p : ℕ} (hp : 2 < p) :
     ES p ↔ BoundedFactors p := by
   constructor
   · intro hes
     obtain ⟨x, y, z, hx, hxy, hyz, h⟩ := ES_ordered hp hes
-    have hpq : (0 : ℚ) < p := by exact_mod_cast (show 0 < p by omega)
-    have hxq : (0 : ℚ) < x := by exact_mod_cast (show 0 < x by omega)
-    have hyq : (0 : ℚ) < y := by exact_mod_cast (show 0 < y by omega)
-    have hzq : (0 : ℚ) < z := by exact_mod_cast (show 0 < z by omega)
-    have hmin : (1 : ℚ) / x < 4 / p := by
-      rw [h]
-      linarith only [one_div_pos.mpr hyq, one_div_pos.mpr hzq]
-    have hmax : (4 : ℚ) / p ≤ 3 / x := by
-      have hy' : (1 : ℚ) / y ≤ 1 / x :=
-        div_le_div_of_nonneg_left (by norm_num) hxq (by exact_mod_cast hxy.le)
-      have hz' : (1 : ℚ) / z ≤ 1 / x :=
-        div_le_div_of_nonneg_left (by norm_num) hxq (by exact_mod_cast (hxy.trans hyz).le)
-      rw [h]
-      calc
-        (1 : ℚ) / x + 1 / y + 1 / z ≤ 1 / x + 1 / x + 1 / x := by linarith
-        _ = 3 / x := by ring
-    have hlo' : (p : ℚ) < 4 * x := by
-      simpa using (div_lt_div_iff₀ hxq hpq).mp hmin
-    have hhi' : (4 : ℚ) * x ≤ 3 * p := (div_le_div_iff₀ hpq hxq).mp hmax
-    have hlo : p < 4 * x := by exact_mod_cast hlo'
-    have hhi : 4 * x ≤ 3 * p := by exact_mod_cast hhi'
-    let r := 4 * x - p
-    have hr : 0 < r := by dsimp [r]; omega
-    have hrhi : r ≤ 2 * p := by dsimp [r]; omega
-    have hpxr : 4 * x = p + r := by dsimp [r]; omega
-    have hpxrq : (4 : ℚ) * x = (p : ℚ) + r := by exact_mod_cast hpxr
-    have hres : (r : ℚ) / ((p : ℚ) * x) = 1 / y + 1 / z := by
-      calc
-        (r : ℚ) / ((p : ℚ) * x) = 4 / p - 1 / x := by
-          field_simp
-          linarith only [hpxrq]
-        _ = 1 / y + 1 / z := by rw [h]; ring
-    have hNq : (0 : ℚ) < (p : ℚ) * x := mul_pos hpq hxq
-    have hyN' : (p : ℚ) * x < (r : ℚ) * y := by
-      have hlt : (1 : ℚ) / y < (r : ℚ) / ((p : ℚ) * x) := by
-        rw [hres]
-        linarith only [one_div_pos.mpr hzq]
-      simpa using (div_lt_div_iff₀ hyq hNq).mp hlt
-    have hyN : p * x < r * y := by exact_mod_cast hyN'
-    have hyz' : r * y ≤ r * z := Nat.mul_le_mul_left r hyz.le
-    let d := r * y - p * x
-    let e := r * z - p * x
-    have hy' : r * y = p * x + d := by dsimp [d]; omega
-    have hz' : r * z = p * x + e := by dsimp [e]; omega
-    have hcleared' : (r : ℚ) * y * z = (p : ℚ) * x * ((y : ℚ) + z) := by
-      field_simp at hres
-      nlinarith only [hres]
-    have hcleared : r * y * z = p * x * (y + z) := by exact_mod_cast hcleared'
-    have hclearedZ : (r : ℤ) * y * z = ((p * x : ℕ) : ℤ) * ((y : ℤ) + z) := by
-      exact_mod_cast hcleared
-    have hfac := factor_algebra hy' hz'
-    rw [hclearedZ, sub_self, mul_zero] at hfac
-    have hfacZ : (d : ℤ) * e = ((p * x : ℕ) : ℤ)^2 := sub_eq_zero.mp hfac.symm
-    have hfacN : d * e = (p * x)^2 := by exact_mod_cast hfacZ
-    exact ⟨r, x, d, e, hr, hrhi, hpxr, by omega, by omega, hfacN, ⟨y, hy'.symm⟩, ⟨z, hz'.symm⟩⟩
+    obtain ⟨r, d, e, hr, hrhi, hpxr, _, hd, hde, hfac, hy, hz⟩ :=
+      ordered_factor_data hp hx hxy hyz h
+    exact ⟨r, x, d, e, hr, hrhi, hpxr, hd, hde, hfac, hy, hz⟩
   · rintro ⟨r, x, d, e, hr, _, hpxr, hd, hde, hfac, ⟨y, hy⟩, ⟨z, hz⟩⟩
     have hx : 0 < x := by omega
     have hy0 : 0 < y := by
@@ -2202,6 +2212,128 @@ theorem not_ED1_316681_offset11 :
   obtain ⟨l, hl, rfl⟩ := (Nat.dvd_prime_pow h463).mp hh
   interval_cases i <;> interval_cases j <;> interval_cases k <;> interval_cases l <;> norm_num at h11
 
+private theorem offset_lt_of_one_multiple {p r x y c : ℕ} (hp : p.Prime)
+    (hxp : x < p) (hxy : x < y) (hc : 0 < c) (hpn : ¬ p ∣ y)
+    (he : r * c * y = x * y + p * x * c) : r < p := by
+  have hle : x ≤ r * c := Nat.le_of_mul_le_mul_right (c := y) (by omega) (by omega)
+  let d := r * c - x
+  have hdx : d + x = r * c := by dsimp [d]; omega
+  have hdy : d * y = p * x * c := by
+    have hm := congrArg (fun n : ℕ => n * y) hdx
+    change (d + x) * y = r * c * y at hm
+    rw [Nat.add_mul, he] at hm
+    omega
+  have hpd : p ∣ d := (hp.dvd_mul.mp (show p ∣ d * y from
+    ⟨x * c, by rw [hdy]; ring⟩)).resolve_right hpn
+  obtain ⟨t, ht⟩ := hpd
+  have hdt : d < p * c := by
+    apply Nat.lt_of_mul_lt_mul_right (a := y)
+    calc
+      d * y = (p * c) * x := by rw [hdy]; ring
+      _ < (p * c) * y := Nat.mul_lt_mul_of_pos_left hxy (Nat.mul_pos hp.pos hc)
+  have htc : t < c := Nat.lt_of_mul_lt_mul_left (by rwa [ht] at hdt)
+  have hrc : r * c < p * c := by
+    calc
+      r * c = p * t + x := by rw [← hdx, ht]
+      _ < p * t + p := Nat.add_lt_add_left hxp _
+      _ = p * (t + 1) := by ring
+      _ ≤ p * c := Nat.mul_le_mul_left p (by omega)
+  exact Nat.lt_of_mul_lt_mul_right hrc
+
+private theorem offset_le_of_two_multiples {p r x a b : ℕ} (hp : 0 < p)
+    (ha : 0 < a) (hb : 0 < b)
+    (he : r * (p * a) * (p * b) = p * x * (p * a + p * b)) : r ≤ 2 * x := by
+  have he' : r * (a * b) = x * (a + b) := by
+    apply Nat.eq_of_mul_eq_mul_left (Nat.mul_pos hp hp)
+    linear_combination he
+  have hab : a + b ≤ 2 * (a * b) := by
+    have ha' := Nat.mul_le_mul_left a (show 1 ≤ b by omega)
+    have hb' := Nat.mul_le_mul_right b (show 1 ≤ a by omega)
+    rw [mul_one] at ha'
+    rw [one_mul] at hb'
+    omega
+  apply Nat.le_of_mul_le_mul_right (c := a * b) _ (Nat.mul_pos ha hb)
+  calc
+    r * (a * b) = x * (a + b) := he'
+    _ ≤ x * (2 * (a * b)) := Nat.mul_le_mul_left x hab
+    _ = (2 * x) * (a * b) := by ring
+
+private theorem short_offset_of_ordered_data {p r x y z : ℕ}
+    (hp : p.Prime) (hp4 : p % 4 = 1) (hr : 0 < r) (hb : r ≤ 2 * p)
+    (hx : 4 * x = p + r) (hxy : x < y) (hyz : y < z)
+    (he : r * y * z = p * x * (y + z)) : r < p := by
+  have hcop := offset_coprime hp hp4 hr hb hx
+  have hn : ¬ p ∣ r :=
+    hp.coprime_iff_not_dvd.mp (hcop.of_dvd_right (Nat.dvd_mul_right p x)).symm
+  have hpd : p ∣ r * (y * z) := ⟨x * (y + z), by linear_combination he⟩
+  have hym := hp.dvd_mul.mp ((hp.dvd_mul.mp hpd).resolve_left hn)
+  have hxp : x < p := by omega
+  by_cases hy : p ∣ y
+  · obtain ⟨a, ha⟩ := hy
+    have ha0 : 0 < a := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at ha; omega)
+    by_cases hz : p ∣ z
+    · obtain ⟨b, hb'⟩ := hz
+      have hb0 : 0 < b := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at hb'; omega)
+      have he' : r * (p * a) * (p * b) = p * x * (p * a + p * b) := by
+        rwa [← ha, ← hb']
+      have hle := offset_le_of_two_multiples hp.pos ha0 hb0 he'
+      omega
+    · have he' : r * a * z = x * z + p * x * a := by
+        rw [ha] at he
+        apply Nat.eq_of_mul_eq_mul_left hp.pos
+        linear_combination he
+      exact offset_lt_of_one_multiple hp hxp (hxy.trans hyz) ha0 hz he'
+  · obtain ⟨b, hb'⟩ := hym.resolve_left hy
+    have hb0 : 0 < b := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at hb'; omega)
+    have he' : r * b * y = x * y + p * x * b := by
+      rw [hb'] at he
+      apply Nat.eq_of_mul_eq_mul_left hp.pos
+      linear_combination he
+    exact offset_lt_of_one_multiple hp hxp hxy hb0 hy he'
+
+/-- Every strictly ordered solution for a prime `p = 1 (mod 4)` starts with
+a denominator strictly below `p/2`, rather than the elementary `3p/4`. -/
+theorem first_denominator_lt_half_prime {p x y z : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hx : 1 ≤ x) (hxy : x < y) (hyz : y < z)
+    (h : (4 / p : ℚ) = 1 / x + 1 / y + 1 / z) : 2 * x < p := by
+  have hp2 := hp.two_le
+  obtain ⟨r, _, _, hr, hb, hpx, he, _⟩ := ordered_factor_data (by omega) hx hxy hyz h
+  have hshort := short_offset_of_ordered_data hp hp4 hr hb hpx hxy hyz he
+  omega
+
+/-- The square-factor test remains exact with `r < p`: use the factor
+produced by the smallest denominator for necessity. -/
+theorem ES_iff_short_factor {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ES p ↔ ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ∣ (p * x)^2 ∧ r ∣ (p * x + d) := by
+  have hp2 := hp.two_le
+  constructor
+  · intro hs
+    obtain ⟨x, y, z, hx, hxy, hyz, h⟩ := ES_ordered (by omega) hs
+    obtain ⟨r, d, e, hr, hb, hpx, he, hd, _, hfac, hdiv, _⟩ :=
+      ordered_factor_data (by omega) hx hxy hyz h
+    exact ⟨r, x, d, hr, short_offset_of_ordered_data hp hp4 hr hb hpx hxy hyz he,
+      hpx, hd, ⟨e, hfac.symm⟩, hdiv⟩
+  · rintro ⟨r, x, d, hr, hlt, hx, hd, hsq, hmod⟩
+    have hN := Nat.mul_pos hp.pos (show 0 < x by omega)
+    obtain ⟨u, v, hu, hv, _, huv, hsum⟩ :=
+      primitive_pair_of_square_divisor hN hd hsq (offset_coprime hp hp4 hr (by omega) hx) hmod
+    exact es_divisor_pair p r x u v hp.pos hr hx hu hv
+      ((Nat.dvd_mul_right u v).trans huv) ((Nat.dvd_mul_left v u).trans huv) hsum
+
+/-- The original conjecture is equivalent to finding a short factor witness
+for each rigid prime. -/
+theorem erdos_242_iff_rigid_short_factor :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+        0 < d ∧ d ∣ (p * x)^2 ∧ r ∣ (p * x + d)) := by
+  rw [erdos_242_iff_rigid]
+  have h4 (p : ℕ) (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  exact ⟨fun h p hp => (ES_iff_short_factor hp.1 (h4 p hp)).mp (h p hp),
+    fun h p hp => (ES_iff_short_factor hp.1 (h4 p hp)).mpr (h p hp)⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2220,6 +2352,9 @@ theorem not_ED1_316681_offset11 :
 #print axioms ES_offset11_of_nine_and_nonresidue
 #print axioms ES_offset11_progression
 #print axioms not_ED1_316681_offset11
+#print axioms first_denominator_lt_half_prime
+#print axioms ES_iff_short_factor
+#print axioms erdos_242_iff_rigid_short_factor
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
