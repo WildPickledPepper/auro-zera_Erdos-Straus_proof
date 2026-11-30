@@ -3749,6 +3749,309 @@ theorem weighted_u_one_sample_check :
   obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 61 by norm_num)).mp hv
   interval_cases i <;> interval_cases j <;> norm_num at hm
 
+-- ════════════════════════════════════════════════════════════
+-- §14 Weighted u = 1 small-side reduction
+-- ════════════════════════════════════════════════════════════
+
+/-- The weighted `u = 1` branch: `4*a*v = p+r` and `r ∣ 4*a+1`. -/
+def WeightedUOne (p : ℕ) : Prop :=
+  ∃ a r v : ℕ, 0 < a ∧ 0 < r ∧ 0 < v ∧ 4 * a * v = p + r ∧ r ∣ 4 * a + 1
+
+/-- The offset-side (`r`-side) test: `r` is a short offset, `a` is a positive
+divisor of `(p+r)/4`, and `r ∣ 4*a+1`. -/
+def SmallRSide (p r : ℕ) : Prop :=
+  r % 4 = 3 ∧ 4 ∣ p + r ∧ ∃ a : ℕ, 0 < a ∧ a ∣ (p + r) / 4 ∧ r ∣ 4 * a + 1
+
+/-- The cofactor-side (`v`-side) test: `v < p`, `r ≡ 3 mod 4`, and the two
+divisibility conditions that reconstruct the template. -/
+def SmallVSide (p r v : ℕ) : Prop :=
+  0 < v ∧ v < p ∧ r % 4 = 3 ∧ r ∣ p + v ∧ 4 * v ∣ p + r
+
+private theorem r_mod_four {p r : ℕ} (hp4 : p % 4 = 1)
+    (h4 : 4 ∣ p + r) : r % 4 = 3 := by
+  have h0 : (p + r) % 4 = 0 := Nat.mod_eq_zero_of_dvd h4
+  omega
+
+/-- Template data extracted from a weighted `u = 1` witness: a modulator `t ≥ 3`
+with `p + r + v = t*r*v`. -/
+private theorem weighted_data {p a r v : ℕ} (hp4 : p % 4 = 1)
+    (he : 4 * a * v = p + r) (hdiv : r ∣ 4 * a + 1) :
+    ∃ t : ℕ, 3 ≤ t ∧ p + r + v = t * r * v := by
+  obtain ⟨t, ht⟩ := hdiv
+  have hr4 : r % 4 = 3 := r_mod_four hp4 ⟨a * v, by rw [← he]; ring⟩
+  have ht4 : t % 4 = 3 := by
+    have htm := congrArg (fun n : ℕ => n % 4) ht
+    change (4 * a + 1) % 4 = (r * t) % 4 at htm
+    rw [Nat.mul_mod r t 4, hr4] at htm
+    omega
+  have ht3 : 3 ≤ t := by omega
+  refine ⟨t, ht3, ?_⟩
+  calc
+    p + r + v = 4 * a * v + v := by rw [he]
+    _ = (4 * a + 1) * v := by ring
+    _ = (r * t) * v := by rw [ht]
+    _ = t * r * v := by ring
+
+/-- The `r`-side bound `(3*r-1)^2 ≤ 3*p+1`, valid when `r ≤ v`. -/
+theorem smallR_bound {p r v t : ℕ} (hr : 1 ≤ r) (ht : 3 ≤ t)
+    (hpv : p + r + v = t * r * v) (hrv : r ≤ v) :
+    (3 * r - 1) ^ 2 ≤ 3 * p + 1 := by
+  have hpvz : (p : ℤ) + r + v = t * r * v := by exact_mod_cast hpv
+  have hrz : (1 : ℤ) ≤ r := by exact_mod_cast hr
+  have htz : (3 : ℤ) ≤ t := by exact_mod_cast ht
+  have hrvz : (r : ℤ) ≤ v := by exact_mod_cast hrv
+  have hcast : ((3 * r - 1 : ℕ) : ℤ) = 3 * (r : ℤ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ 3 * r)]
+    push_cast
+    ring
+  have hmain : ((3 * r - 1 : ℕ) : ℤ) ^ 2 ≤ ((3 * p + 1 : ℕ) : ℤ) := by
+    rw [hcast]
+    push_cast
+    nlinarith [mul_nonneg (show (0 : ℤ) ≤ (t : ℤ) - 3 by linarith)
+                 (mul_nonneg (show (0 : ℤ) ≤ (r : ℤ) by linarith)
+                   (show (0 : ℤ) ≤ (v : ℤ) by linarith)),
+               mul_nonneg (show (0 : ℤ) ≤ 3 * (r : ℤ) - 1 by linarith)
+                 (show (0 : ℤ) ≤ (v : ℤ) - (r : ℤ) by linarith)]
+  exact_mod_cast hmain
+
+/-- The `v`-side bound `(3*v-1)^2 ≤ 3*p+1`, valid when `v ≤ r`. -/
+theorem smallV_bound {p r v t : ℕ} (hv : 1 ≤ v) (ht : 3 ≤ t)
+    (hpv : p + r + v = t * r * v) (hvr : v ≤ r) :
+    (3 * v - 1) ^ 2 ≤ 3 * p + 1 := by
+  have hpvz : (p : ℤ) + r + v = t * r * v := by exact_mod_cast hpv
+  have hvz : (1 : ℤ) ≤ v := by exact_mod_cast hv
+  have htz : (3 : ℤ) ≤ t := by exact_mod_cast ht
+  have hvzr : (v : ℤ) ≤ r := by exact_mod_cast hvr
+  have hcast : ((3 * v - 1 : ℕ) : ℤ) = 3 * (v : ℤ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ 3 * v)]
+    push_cast
+    ring
+  have hmain : ((3 * v - 1 : ℕ) : ℤ) ^ 2 ≤ ((3 * p + 1 : ℕ) : ℤ) := by
+    rw [hcast]
+    push_cast
+    nlinarith [mul_nonneg (show (0 : ℤ) ≤ (t : ℤ) - 3 by linarith)
+                 (mul_nonneg (show (0 : ℤ) ≤ (v : ℤ) by linarith)
+                   (show (0 : ℤ) ≤ (r : ℤ) by linarith)),
+               mul_nonneg (show (0 : ℤ) ≤ 3 * (v : ℤ) - 1 by linarith)
+                 (show (0 : ℤ) ≤ (r : ℤ) - (v : ℤ) by linarith)]
+  exact_mod_cast hmain
+
+/-- The cofactor side is strictly below `p`. -/
+theorem v_lt_p {p r v t : ℕ} (hr4 : r % 4 = 3) (hv : 0 < v) (ht : 3 ≤ t)
+    (hpv : p + r + v = t * r * v) : v < p := by
+  have hr3 : (3 : ℕ) ≤ r := by omega
+  have hpvz : (p : ℤ) + r + v = t * r * v := by exact_mod_cast hpv
+  have hvz : (1 : ℤ) ≤ v := by exact_mod_cast hv
+  have htz : (3 : ℤ) ≤ t := by exact_mod_cast ht
+  have hrz : (3 : ℤ) ≤ r := by exact_mod_cast hr3
+  have hmain : (v : ℤ) < (p : ℤ) := by
+    nlinarith [mul_nonneg (show (0 : ℤ) ≤ (t : ℤ) - 3 by linarith)
+                 (mul_nonneg (show (0 : ℤ) ≤ (r : ℤ) by linarith)
+                   (show (0 : ℤ) ≤ (v : ℤ) by linarith)),
+               mul_nonneg (show (0 : ℤ) ≤ (r : ℤ) - 3 by linarith)
+                 (show (0 : ℤ) ≤ 3 * (v : ℤ) - 1 by linarith),
+               mul_nonneg (show (0 : ℤ) ≤ 3 * (r : ℤ) by positivity)
+                 (show (0 : ℤ) ≤ (v : ℤ) - 1 by linarith)]
+  exact_mod_cast hmain
+
+/-- The offset side is strictly below `p`. -/
+theorem r_lt_p {p r v t : ℕ} (hr4 : r % 4 = 3) (hv : 0 < v) (ht : 3 ≤ t)
+    (hpv : p + r + v = t * r * v) : r < p := by
+  have hr3 : (3 : ℕ) ≤ r := by omega
+  have hpvz : (p : ℤ) + r + v = t * r * v := by exact_mod_cast hpv
+  have hvz : (1 : ℤ) ≤ v := by exact_mod_cast hv
+  have htz : (3 : ℤ) ≤ t := by exact_mod_cast ht
+  have hrz : (3 : ℤ) ≤ r := by exact_mod_cast hr3
+  have hmain : (r : ℤ) < (p : ℤ) := by
+    nlinarith [mul_nonneg (show (0 : ℤ) ≤ (t : ℤ) - 3 by linarith)
+                 (mul_nonneg (show (0 : ℤ) ≤ (r : ℤ) by linarith)
+                   (show (0 : ℤ) ≤ (v : ℤ) by linarith)),
+               mul_nonneg (show (0 : ℤ) ≤ (r : ℤ) - 3 by linarith)
+                 (show (0 : ℤ) ≤ 3 * (v : ℤ) - 2 by linarith)]
+  exact_mod_cast hmain
+
+/-- The offset-side test is exactly the weighted `u = 1` witness at fixed `r`. -/
+theorem smallRSide_iff_weighted {p r : ℕ} (hp4 : p % 4 = 1) :
+    SmallRSide p r ↔
+      ∃ a v : ℕ, 0 < a ∧ 0 < v ∧ 4 * a * v = p + r ∧ r ∣ 4 * a + 1 := by
+  constructor
+  · rintro ⟨hr4, h4dvd, a, ha, hadiv, hrdiv⟩
+    obtain ⟨v, hv⟩ := hadiv
+    have hx : 4 * ((p + r) / 4) = p + r := Nat.mul_div_cancel' h4dvd
+    have hxpos : 0 < (p + r) / 4 := by omega
+    have hvpos : 0 < v := by
+      rcases Nat.eq_zero_or_pos v with hv0 | hvp
+      · rw [hv0, mul_zero] at hv
+        omega
+      · exact hvp
+    refine ⟨a, v, ha, hvpos, ?_, hrdiv⟩
+    have h2 : 4 * (a * v) = p + r := by rw [← hv]; exact hx
+    simpa only [mul_assoc] using h2
+  · rintro ⟨a, v, ha, hv, he, hrdiv⟩
+    have h4 : 4 ∣ p + r := ⟨a * v, by rw [← he]; ring⟩
+    have hx : 4 * ((p + r) / 4) = p + r := Nat.mul_div_cancel' h4
+    have hxa : (p + r) / 4 = a * v := by
+      apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 4)
+      rw [hx, ← he]
+      ring
+    exact ⟨r_mod_four hp4 h4, h4, a, ha, ⟨v, hxa⟩, hrdiv⟩
+
+/-- The cofactor-side test is exactly the weighted `u = 1` witness at fixed
+`r`, `v`. The coprimality needed for Euclid's lemma is automatic for prime `p`. -/
+theorem smallVSide_iff_weighted {p r v : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    SmallVSide p r v ↔
+      ∃ a : ℕ, 0 < a ∧ 4 * a * v = p + r ∧ r ∣ 4 * a + 1 := by
+  constructor
+  · rintro ⟨hv0, _hvp, _hr4, hrpv, h4v⟩
+    obtain ⟨c, hc⟩ := h4v
+    have hcpos : 0 < c := by
+      rcases Nat.eq_zero_or_pos c with h0 | hpos
+      · rw [h0, mul_zero] at hc
+        have := hp.pos
+        omega
+      · exact hpos
+    have hcop : Nat.Coprime r v := by
+      rw [Nat.coprime_iff_gcd_eq_one]
+      have hdr : Nat.gcd r v ∣ r := Nat.gcd_dvd_left r v
+      have hdv : Nat.gcd r v ∣ v := Nat.gcd_dvd_right r v
+      have hdp : Nat.gcd r v ∣ p :=
+        (Nat.dvd_add_iff_left hdv).mpr (hdr.trans hrpv)
+      rcases hp.eq_one_or_self_of_dvd (Nat.gcd r v) hdp with h1 | h1
+      · exact h1
+      · exfalso
+        have hpv : p ∣ v := h1 ▸ hdv
+        have hle := Nat.le_of_dvd hv0 hpv
+        omega
+    have hdiv : r ∣ (4 * c + 1) * v := by
+      have hsum : (4 * c + 1) * v = p + r + v := by rw [hc]; ring
+      rw [hsum]
+      have hh : r ∣ p + r + v := by
+        have h1 : r ∣ r + (p + v) := (Nat.dvd_add_iff_right (dvd_refl r)).mp hrpv
+        simpa only [add_assoc, add_comm, add_left_comm] using h1
+      exact hh
+    refine ⟨c, hcpos, ?_, hcop.dvd_of_dvd_mul_right hdiv⟩
+    rw [hc]
+    ring
+  · rintro ⟨a, ha, he, hrdiv⟩
+    have hv0 : 0 < v := by
+      rcases Nat.eq_zero_or_pos v with hvz | hvp
+      · rw [hvz, mul_zero] at he
+        have := hp.pos
+        omega
+      · exact hvp
+    have h4 : 4 ∣ p + r := ⟨a * v, by rw [← he]; ring⟩
+    have hr4 : r % 4 = 3 := r_mod_four hp4 h4
+    have hrpos : 0 < r := by omega
+    obtain ⟨t, ht3, hpv⟩ := weighted_data hp4 he hrdiv
+    have hlt : v < p := v_lt_p hr4 hv0 ht3 hpv
+    have hrpv : r ∣ p + v := by
+      have hh : r ∣ p + r + v := ⟨t * v, by rw [hpv]; ring⟩
+      exact (Nat.dvd_add_iff_right (dvd_refl r)).mpr
+        (by simpa only [add_assoc, add_comm, add_left_comm] using hh)
+    exact ⟨hv0, hlt, hr4, hrpv, ⟨a, by rw [← he]; ring⟩⟩
+
+/-- The offset-side test yields a weighted `u = 1` witness. -/
+theorem weightedUOne_of_smallRSide {p r : ℕ} (h : SmallRSide p r) :
+    WeightedUOne p := by
+  obtain ⟨hr4, h4dvd, a, ha, hadiv, hrdiv⟩ := h
+  obtain ⟨v, hv⟩ := hadiv
+  have hx : 4 * ((p + r) / 4) = p + r := Nat.mul_div_cancel' h4dvd
+  have hxpos : 0 < (p + r) / 4 := by omega
+  have hvpos : 0 < v := by
+    rcases Nat.eq_zero_or_pos v with hv0 | hvp
+    · rw [hv0, mul_zero] at hv
+      omega
+    · exact hvp
+  refine ⟨a, r, v, ha, by omega, hvpos, ?_, hrdiv⟩
+  have h2 : 4 * (a * v) = p + r := by rw [← hv]; exact hx
+  simpa only [mul_assoc] using h2
+
+/-- The cofactor-side test yields a weighted `u = 1` witness. -/
+theorem weightedUOne_of_smallVSide {p r v : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : SmallVSide p r v) : WeightedUOne p := by
+  obtain ⟨a, ha, he, hdiv⟩ := (smallVSide_iff_weighted hp hp4).mp h
+  have hrpos : 0 < r := by
+    have hr4 : r % 4 = 3 := h.2.2.1
+    omega
+  exact ⟨a, r, v, ha, hrpos, h.1, he, hdiv⟩
+
+/-- From a weighted witness, at least one of the two small sides satisfies its
+exact quadratic bound. This is the rigorous finite split. -/
+theorem weightedUOne_small_side_split {p : ℕ} (hp4 : p % 4 = 1)
+    (h : WeightedUOne p) :
+    (∃ r : ℕ, SmallRSide p r ∧ (3 * r - 1) ^ 2 ≤ 3 * p + 1) ∨
+      (∃ r v : ℕ, SmallVSide p r v ∧ (3 * v - 1) ^ 2 ≤ 3 * p + 1) := by
+  obtain ⟨a, r, v, ha, hr, hv, he, hdiv⟩ := h
+  have h4 : 4 ∣ p + r := ⟨a * v, by rw [← he]; ring⟩
+  have hr4 : r % 4 = 3 := r_mod_four hp4 h4
+  obtain ⟨t, ht3, hpv⟩ := weighted_data hp4 he hdiv
+  have hr1 : 1 ≤ r := by omega
+  rcases le_total r v with hle | hle
+  · left
+    exact ⟨r, (smallRSide_iff_weighted hp4).mpr ⟨a, v, ha, hv, he, hdiv⟩,
+      smallR_bound hr1 ht3 hpv hle⟩
+  · right
+    have hrpv : r ∣ p + v := by
+      have hh : r ∣ p + r + v := ⟨t * v, by rw [hpv]; ring⟩
+      exact (Nat.dvd_add_iff_right (dvd_refl r)).mpr
+        (by simpa only [add_assoc, add_comm, add_left_comm] using hh)
+    exact ⟨r, v, ⟨hv, v_lt_p hr4 hv ht3 hpv, hr4, hrpv, ⟨a, by rw [← he]; ring⟩⟩,
+      smallV_bound hv ht3 hpv hle⟩
+
+theorem weightedUOne_iff_exists_smallRSide {p : ℕ} (hp4 : p % 4 = 1) :
+    WeightedUOne p ↔ ∃ r : ℕ, SmallRSide p r := by
+  constructor
+  · rintro ⟨a, r, v, ha, hr, hv, he, hdiv⟩
+    exact ⟨r, (smallRSide_iff_weighted hp4).mpr ⟨a, v, ha, hv, he, hdiv⟩⟩
+  · rintro ⟨r, hr⟩
+    obtain ⟨a, v, ha, hv, he, hdiv⟩ := (smallRSide_iff_weighted hp4).mp hr
+    have hrpos : 0 < r := by
+      have hr4 : r % 4 = 3 := hr.1
+      omega
+    exact ⟨a, r, v, ha, hrpos, hv, he, hdiv⟩
+
+theorem weightedUOne_iff_exists_smallVSide {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    WeightedUOne p ↔ ∃ r v : ℕ, SmallVSide p r v := by
+  constructor
+  · rintro ⟨a, r, v, ha, hr, hv, he, hdiv⟩
+    exact ⟨r, v, (smallVSide_iff_weighted hp hp4).mpr ⟨a, ha, he, hdiv⟩⟩
+  · rintro ⟨r, v, hv⟩
+    exact weightedUOne_of_smallVSide hp hp4 hv
+
+/-- Every weighted `u = 1` witness yields `ES p` through the dual-divisor
+criterion. -/
+theorem ES_of_weightedUOne {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : WeightedUOne p) : ES p := by
+  obtain ⟨a, r, v, ha, hr, hv, he, hdiv⟩ := h
+  refine (ES_iff_dual_divisor hp hp4).mpr (Or.inr ⟨a, 1, r, ha, by decide, hr,
+    by simpa using hdiv, ?_⟩)
+  exact ⟨v, by rw [← he]; ring⟩
+
+theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : SmallRSide p r) : ES p :=
+  ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
+
+theorem ES_of_smallVSide {p r v : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : SmallVSide p r v) : ES p :=
+  ES_of_weightedUOne hp hp4 (weightedUOne_of_smallVSide hp hp4 h)
+
+/-- Conditional split-route composition toward the original `erdos_242`
+statement. The hypothesis is the unproved coverage of the remaining rigid
+primes; this is **not** an unconditional proof. -/
+theorem erdos_242_of_small_side_cover
+    (h : ∀ p : ℕ, RigidPrime p → p % 120120 ∈ remaining120120 → 120120 ≤ p →
+      (∃ r : ℕ, SmallRSide p r ∧ (3 * r - 1) ^ 2 ≤ 3 * p + 1) ∨
+        (∃ r v : ℕ, SmallVSide p r v ∧ (3 * v - 1) ^ 2 ≤ 3 * p + 1)) :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) := by
+  rw [erdos_242_iff_rigid_remaining_after_block]
+  intro p hp hpmod hge
+  have hp4 : p % 4 = 1 := by
+    rcases hp.2.2.1 with h1 | h1 | h1 | h1 | h1 | h1 <;> omega
+  rcases h p hp hpmod hge with ⟨r, hr, _⟩ | ⟨r, v, hv, _⟩
+  · exact ES_of_smallRSide hp.1 hp4 hr
+  · exact ES_of_smallVSide hp.1 hp4 hv
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3803,6 +4106,21 @@ theorem weighted_u_one_sample_check :
 #print axioms weighted_u_one_iff_proper_divisor
 #print axioms ES_of_third_modulator_divisor
 #print axioms weighted_u_one_sample_check
+#print axioms smallR_bound
+#print axioms smallV_bound
+#print axioms v_lt_p
+#print axioms r_lt_p
+#print axioms smallRSide_iff_weighted
+#print axioms smallVSide_iff_weighted
+#print axioms weightedUOne_of_smallRSide
+#print axioms weightedUOne_of_smallVSide
+#print axioms weightedUOne_small_side_split
+#print axioms weightedUOne_iff_exists_smallRSide
+#print axioms weightedUOne_iff_exists_smallVSide
+#print axioms ES_of_weightedUOne
+#print axioms ES_of_smallRSide
+#print axioms ES_of_smallVSide
+#print axioms erdos_242_of_small_side_cover
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
