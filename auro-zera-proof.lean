@@ -2632,6 +2632,148 @@ theorem square_obstructions_in_one_mod (M N : ℕ) (hM : 0 < M) :
   rintro ⟨r, x, a, u, v, hr, hx, hfor, ha, hc, hw⟩
   exact odd_square_coprime_offset_obstruction hso hr hx hfor ha hc hw
 
+/-- A two-parameter divisor criterion. The first branch searches divisors of
+`p*t+u`; the second searches divisors of `4*a*u^2+1`. See arXiv:2608.24035v2
+for the first criterion and its use in sieving. -/
+def DualDivisorWitness (p : ℕ) : Prop :=
+  (∃ t u d : ℕ, 0 < t ∧ 0 < u ∧ d ∣ p * t + u ∧
+    d % (4 * t * u) = 4 * t * u - 1) ∨
+  (∃ a u r : ℕ, 0 < a ∧ 0 < u ∧ 0 < r ∧ r ∣ 4 * a * u ^ 2 + 1 ∧ 4 * a * u ∣ p + r)
+
+private theorem divisor_of_unweighted {p a u v t : ℕ} (ha : 0 < a) (hu : 0 < u)
+    (ht : 0 < t) (h : (4 * a * u * t - 1) * v = p * t + u) :
+    ∃ d : ℕ, d ∣ p * t + u ∧ d % (4 * t * u) = 4 * t * u - 1 := by
+  have hm : 0 < 4 * t * u := by positivity
+  let d := 4 * a * u * t - 1
+  have hmod : d % (4 * t * u) = 4 * t * u - 1 := by
+    have hlt : 4 * t * u - 1 < 4 * t * u := by omega
+    have he : d = (4 * t * u - 1) + 4 * t * u * (a - 1) := by
+      have hprev : a - 1 + 1 = a := by omega
+      have hsum : 4 * t * u * (a - 1) + 4 * t * u = 4 * a * u * t := by
+        calc
+          _ = 4 * t * u * (a - 1 + 1) := by ring
+          _ = _ := by rw [hprev]; ring
+      dsimp [d]; omega
+    rw [he, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
+  exact ⟨d, ⟨v, h.symm⟩, hmod⟩
+
+private theorem unweighted_of_divisor {p t u d : ℕ} (ht : 0 < t) (hu : 0 < u)
+    (hd : d ∣ p * t + u) (hm : d % (4 * t * u) = 4 * t * u - 1) :
+    ∃ a v : ℕ, 0 < a ∧ 0 < v ∧ (4 * a * u * t - 1) * v = p * t + u := by
+  obtain ⟨v, hv⟩ := hd
+  let a := d / (4 * t * u) + 1
+  have hap : 0 < a := Nat.zero_lt_succ _
+  have hvp : 0 < v := Nat.pos_of_ne_zero (fun hz => by rw [hz, mul_zero] at hv; omega)
+  have hd' := Nat.mod_add_div d (4 * t * u)
+  rw [hm] at hd'
+  have hmt : 0 < 4 * t * u := by positivity
+  have he : 4 * a * u * t =
+      4 * t * u * (d / (4 * t * u)) + 4 * t * u := by dsimp [a]; ring
+  refine ⟨a, v, hap, hvp, ?_⟩
+  have hD : 4 * a * u * t - 1 = d := by omega
+  rw [hD, hv]
+
+theorem ES_iff_dual_divisor {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ES p ↔ DualDivisorWitness p := by
+  rw [ES_iff_factor_template hp hp4]
+  constructor
+  · rintro ⟨a, u, v, t, ha, hu, hv, ht, hw | hw⟩
+    · obtain ⟨d, hd, hm⟩ := divisor_of_unweighted ha hu ht hw
+      exact Or.inl ⟨t, u, d, ht, hu, hd, hm⟩
+    · have hD := weighted_template_prime_dvd hp ha hu ht hw
+      obtain ⟨s, hs⟩ := hD
+      have hDpos : 0 < 4 * a * u * t - 1 := by
+        have := template_denominator_gt ha hu ht
+        omega
+      have hs' : 4 * a * u * t = p * s + 1 := by omega
+      have hsv : s * v = t + u := Nat.eq_of_mul_eq_mul_left hp.pos (by rw [hs] at hw; linear_combination hw)
+      let r := 4 * a * u * v - p
+      have hpv : p < 4 * a * u * v := by
+        apply Nat.lt_of_mul_lt_mul_right (a := s)
+        have h : (4 * a * u * v) * s = p * s + (4 * a * u ^ 2 + 1) := by
+          calc
+            _ = (4 * a * u) * (s * v) := by ring
+            _ = _ := by rw [hsv]; linear_combination hs'
+        omega
+      have hrpos : 0 < r := by dsimp [r]; omega
+      have hr : p + r = 4 * a * u * v := by dsimp [r]; omega
+      have hrs : r * s = 4 * a * u ^ 2 + 1 := by
+        have h : (p + r) * s = p * s + (4 * a * u ^ 2 + 1) := by
+          calc
+            _ = (4 * a * u) * (s * v) := by rw [hr]; ring
+            _ = _ := by rw [hsv]; linear_combination hs'
+        rw [Nat.add_mul] at h
+        omega
+      exact Or.inr ⟨a, u, r, ha, hu, hrpos, ⟨s, hrs.symm⟩, ⟨v, hr⟩⟩
+  · rintro (⟨t, u, d, ht, hu, hd, hm⟩ | ⟨a, u, r, ha, hu, hr, hd, hpv⟩)
+    · obtain ⟨a, v, ha, hv, hn⟩ := unweighted_of_divisor ht hu hd hm
+      exact ⟨a, u, v, t, ha, hu, hv, ht, Or.inl hn⟩
+    · obtain ⟨s, hs⟩ := hd
+      obtain ⟨v, hv⟩ := hpv
+      have hvp : 0 < v := Nat.pos_of_ne_zero (fun hz => by rw [hz, mul_zero] at hv; omega)
+      have hx : (4 * a * u) * (s * v) = p * s + (4 * a * u ^ 2 + 1) := by
+        calc
+          _ = (p + r) * s := by rw [hv]; ring
+          _ = _ := by rw [Nat.add_mul, ← hs]
+      have hsu : u < s * v := by
+        apply Nat.lt_of_mul_lt_mul_left (a := 4 * a * u)
+        have hh : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
+        omega
+      let t := s * v - u
+      have ht : 0 < t := by dsimp [t]; omega
+      have htu : t + u = s * v := by dsimp [t]; omega
+      have hD : 4 * a * u * t = p * s + 1 := by
+        rw [← htu, Nat.mul_add] at hx
+        have hh : 4 * a * u * u = 4 * a * u ^ 2 := by ring
+        omega
+      refine ⟨a, u, v, t, ha, hu, hvp, ht, Or.inr ?_⟩
+      rw [hD, Nat.add_sub_cancel, htu]
+      ring
+
+private def unweightedT1Check409 (u : ℕ) : Bool :=
+  scanPositive (fun a => (409 + u) % (4 * a * u - 1) == 0) ((410 + u) / (4 * u))
+
+set_option maxRecDepth 4096 in
+private theorem unweightedT1Check409_none : scanPositive unweightedT1Check409 136 = false := by
+  rfl
+
+/-- The `t=1` slice misses `409` even when both remaining parameters are
+unbounded; `t=2` covers it. This is the first example in Proposition 3.8
+of arXiv:2608.24035v2, here checked in the kernel. -/
+theorem modulator_two_needed_for_409 :
+    (¬ ∃ a u v : ℕ, 0 < a ∧ 0 < u ∧ 0 < v ∧ (4 * a * u - 1) * v = 409 + u) ∧
+      DualDivisorWitness 409 := by
+  refine ⟨?_, Or.inl ⟨2, 1, 7, by decide, by decide, by decide, by decide⟩⟩
+  rintro ⟨a, u, v, ha, hu, hv, hw⟩
+  have hle : 4 * a * u - 1 ≤ 409 + u := by
+    have h := Nat.mul_le_mul_left (4 * a * u - 1) (show 1 ≤ v by omega)
+    simpa only [mul_one, hw] using h
+  have hau := Nat.mul_le_mul_right u (show 4 ≤ 4 * a by omega)
+  have huB : u ≤ 136 := by omega
+  have haB : a ≤ (410 + u) / (4 * u) :=
+    (Nat.le_div_iff_mul_le (by omega)).mpr (by
+      have he : a * (4 * u) = 4 * a * u := by ring
+      omega)
+  have hm : (409 + u) % (4 * a * u - 1) = 0 := Nat.dvd_iff_mod_eq_zero.mp ⟨v, hw.symm⟩
+  have hhit : scanPositive unweightedT1Check409 136 = true := by
+    apply scanPositive_of_hit hu huB
+    unfold unweightedT1Check409
+    apply scanPositive_of_hit ha haB
+    simp [hm]
+  rw [unweightedT1Check409_none] at hhit
+  contradiction
+
+/-- The ordered conjecture is equivalent to the dual divisor condition for all rigid primes. -/
+theorem erdos_242_iff_rigid_dual_divisor :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → DualDivisorWitness p) := by
+  rw [erdos_242_iff_rigid]
+  have h4 (p : ℕ) (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with hm | hm | hm | hm | hm | hm <;> omega
+  exact ⟨fun h p hp => (ES_iff_dual_divisor hp.1 (h4 p hp)).mp (h p hp),
+    fun h p hp => (ES_iff_dual_divisor hp.1 (h4 p hp)).mpr (h p hp)⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2661,6 +2803,9 @@ theorem square_obstructions_in_one_mod (M N : ℕ) (hM : 0 < M) :
 #print axioms odd_square_no_primitive_pair
 #print axioms odd_square_coprime_offset_obstruction
 #print axioms square_obstructions_in_one_mod
+#print axioms ES_iff_dual_divisor
+#print axioms modulator_two_needed_for_409
+#print axioms erdos_242_iff_rigid_dual_divisor
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
