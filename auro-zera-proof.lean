@@ -3610,6 +3610,145 @@ theorem nearby_tests_and_small_offsets_miss_131041 :
   exact (ES_iff_short_offset_branches hp (by decide)).mpr
     ⟨23, 32766, 1849, by decide, by decide, by decide, by decide, by decide, Or.inl (by decide)⟩
 
+/-- The weighted `u = 1` slice is equivalent to a proper divisor test.
+Writing `4*a+1 = r*t` gives `4*a*(t*v-1) = p*t+1`. -/
+theorem weighted_u_one_iff_proper_divisor {p : ℕ} (hp4 : p % 4 = 1) :
+    (∃ a r v : ℕ, 0 < a ∧ 0 < r ∧ 0 < v ∧ 4 * a * v = p + r ∧ r ∣ 4 * a + 1) ↔
+    (∃ t b : ℕ, t % 4 = 3 ∧ 1 < b ∧ b < (p * t + 1) / 4 ∧
+      b ∣ (p * t + 1) / 4 ∧ b % t = t - 1) := by
+  constructor
+  · rintro ⟨a, r, v, ha, hr, hv, he, hdiv⟩
+    have h4dvd : 4 ∣ p + r := ⟨a * v, by rw [← he]; ring⟩
+    have hr4 : r % 4 = 3 := by
+      have h0 : (p + r) % 4 = 0 := Nat.mod_eq_zero_of_dvd h4dvd
+      omega
+    have ha1 : 1 < a := by
+      rcases Nat.lt_or_ge 1 a with h | h
+      · exact h
+      · have hae : a = 1 := by omega
+        subst a
+        have h5 : r ∣ 5 := by simpa using hdiv
+        have hrle : r ≤ 5 := Nat.le_of_dvd (by decide) h5
+        have hr3 : r = 3 := by omega
+        subst r
+        exfalso
+        exact absurd h5 (by decide)
+    obtain ⟨t, hrt⟩ := hdiv
+    have htm := congrArg (fun n : ℕ => n % 4) hrt
+    change (4 * a + 1) % 4 = (r * t) % 4 at htm
+    rw [Nat.mul_mod r t 4, hr4] at htm
+    have ht4 : t % 4 = 3 := by omega
+    have htv0 := Nat.mul_le_mul_left t (show 1 ≤ v by omega)
+    rw [mul_one] at htv0
+    let b := t * v - 1
+    have hb : 1 < b := by dsimp [b]; omega
+    have htv : b + 1 = t * v := by dsimp [b]; omega
+    have hs : 4 * a * (b + 1) = p * t + (4 * a + 1) := by
+      calc
+        4 * a * (b + 1) = (4 * a * v) * t := by rw [htv]; ring
+        _ = (p + r) * t := by rw [he]
+        _ = p * t + r * t := by rw [Nat.add_mul]
+        _ = p * t + (4 * a + 1) := by rw [← hrt]
+    have hprod : 4 * a * b = p * t + 1 := by
+      have h := hs
+      rw [Nat.mul_add, Nat.mul_one] at h
+      omega
+    have hN : (p * t + 1) / 4 = a * b := by
+      have hh : 4 * (a * b) = p * t + 1 := by rw [← hprod]; ring
+      rw [← hh]
+      exact Nat.mul_div_right (a * b) (by decide : 0 < 4)
+    have hbN : b < (p * t + 1) / 4 := by
+      rw [hN]
+      calc b = 1 * b := (Nat.one_mul b).symm
+        _ < a * b := Nat.mul_lt_mul_of_pos_right ha1 (lt_trans Nat.zero_lt_one hb)
+    obtain ⟨w, hw⟩ : ∃ w : ℕ, v = w + 1 := ⟨v - 1, by omega⟩
+    have hb' : b = (t - 1) + t * w := by
+      rw [hw, Nat.mul_add, Nat.mul_one] at htv
+      omega
+    have hmod : b % t = t - 1 := by
+      rw [hb', Nat.add_mul_mod_self_left]
+      exact Nat.mod_eq_of_lt (by omega)
+    exact ⟨t, b, ht4, hb, hbN, ⟨a, by rw [hN, Nat.mul_comm]⟩, hmod⟩
+  · rintro ⟨t, b, ht4, hb, hbN, ⟨a, ha⟩, hm⟩
+    have htpos : 0 < t := by omega
+    have hNpos : 0 < (p * t + 1) / 4 := lt_trans Nat.zero_lt_one (lt_trans hb hbN)
+    have hapos : 0 < a := Nat.pos_of_ne_zero (fun e => by
+      rw [e, mul_zero] at ha
+      omega)
+    have hpt4 : (p * t + 1) % 4 = 0 := by
+      have hh : (p * t) % 4 = 3 := by
+        rw [Nat.mul_mod p t 4, hp4, ht4]
+      omega
+    have hprod : 4 * a * b = p * t + 1 := by
+      have h4 : 4 * ((p * t + 1) / 4) = p * t + 1 := by
+        rw [Nat.mul_comm]
+        exact Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hpt4)
+      rw [ha] at h4
+      calc
+        4 * a * b = 4 * (b * a) := by ring
+        _ = p * t + 1 := h4
+    let v := b / t + 1
+    have hv : 0 < v := Nat.zero_lt_succ _
+    have htv : b + 1 = t * v := by
+      have ht := Nat.mod_add_div b t
+      rw [hm] at ht
+      have hh : t * v = t * (b / t) + t := by dsimp [v]; ring
+      omega
+    have hs : 4 * a * (b + 1) = p * t + (4 * a + 1) := by
+      rw [Nat.mul_add, Nat.mul_one, hprod]
+      omega
+    have htdiv : t ∣ 4 * a + 1 := by
+      have hd : t ∣ 4 * a * (b + 1) := by
+        rw [htv]
+        exact (Nat.dvd_mul_right t v).mul_left (4 * a)
+      rw [hs] at hd
+      exact (Nat.dvd_add_iff_right (Nat.dvd_mul_left t p)).mpr hd
+    obtain ⟨r, hr⟩ := htdiv
+    have hrpos : 0 < r := Nat.pos_of_ne_zero (fun e => by
+      rw [e, mul_zero] at hr
+      omega)
+    have hmul : t * (4 * a * v) = t * (p + r) := by
+      calc
+        t * (4 * a * v) = 4 * a * (b + 1) := by rw [htv]; ring
+        _ = p * t + (4 * a + 1) := hs
+        _ = t * (p + r) := by rw [hr]; ring
+    exact ⟨a, r, v, hapos, hrpos, hv, Nat.eq_of_mul_eq_mul_left htpos hmul,
+      ⟨t, by rw [hr, Nat.mul_comm]⟩⟩
+
+/-- The `t = 3` slice needs no separate properness check: `(3*p+1)/4`
+is `1 mod 3`, so a divisor `2 mod 3` is automatically proper. -/
+theorem ES_of_third_modulator_divisor {p b : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hd : b ∣ (p * 3 + 1) / 4) (hb : b % 3 = 2) : ES p := by
+  have hN : 4 * ((p * 3 + 1) / 4) = p * 3 + 1 := by omega
+  have hm : ((p * 3 + 1) / 4) % 3 = 1 := by omega
+  have hbN : b < (p * 3 + 1) / 4 := by
+    have hp0 := hp.pos
+    have hh := Nat.le_of_dvd (show 0 < (p * 3 + 1) / 4 by omega) hd
+    omega
+  obtain ⟨a, r, v, ha, hr, _, he, hdiv⟩ :=
+    (weighted_u_one_iff_proper_divisor hp4).mpr
+      ⟨3, b, by decide, by omega, hbN, hd, hb⟩
+  exact (ES_iff_dual_divisor hp hp4).mpr (Or.inr
+    ⟨a, 1, r, ha, by decide, hr, by simpa using hdiv, ⟨v, by simpa using he.symm⟩⟩)
+
+/-- The `t=3` construction works at 131041; it fails at 2521, where the same
+criterion accepts `t=15`. Neither result asserts that the slice is universal. -/
+theorem weighted_u_one_sample_check :
+    ES 131041 ∧
+      (¬ ∃ b : ℕ, b ∣ (2521 * 3 + 1) / 4 ∧ b % 3 = 2) ∧
+      (∃ a r v : ℕ, 0 < a ∧ 0 < r ∧ 0 < v ∧
+        4 * a * v = 2521 + r ∧ r ∣ 4 * a + 1) := by
+  refine ⟨ES_of_third_modulator_divisor (p := 131041) (b := 3389) (by norm_num)
+    (by decide) (by decide) (by decide), ?_,
+    (weighted_u_one_iff_proper_divisor (p := 2521) (by decide)).mpr
+      ⟨15, 29, by decide, by decide, by decide, by decide, by decide⟩⟩
+  rintro ⟨b, hb, hm⟩
+  change b ∣ 31 ^ 1 * 61 ^ 1 at hb
+  obtain ⟨u, v, hu, hv, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 31 by decide)).mp hu
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 61 by norm_num)).mp hv
+  interval_cases i <;> interval_cases j <;> norm_num at hm
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3661,6 +3800,9 @@ theorem nearby_tests_and_small_offsets_miss_131041 :
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
 #print axioms nearby_tests_and_small_offsets_miss_131041
+#print axioms weighted_u_one_iff_proper_divisor
+#print axioms ES_of_third_modulator_divisor
+#print axioms weighted_u_one_sample_check
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
