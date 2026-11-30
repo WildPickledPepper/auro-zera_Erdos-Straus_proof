@@ -3482,6 +3482,134 @@ theorem offset7_both_branches_5569 :
     · exact ⟨17, by decide, by decide, rfl⟩
     · exact ⟨34, by decide, by decide, rfl⟩
 
+/-- A divisor `3 mod 4` of `p+1` yields a shift witness. -/
+theorem ES_of_p1_divisor {p q : ℕ} (hp : 0 < p)
+    (hq : q ∣ p + 1) (hmod : q % 4 = 3) : ES p := by
+  let a := (q + 1) / 4
+  have ha : 0 < a := by dsimp [a]; omega
+  have he : 4 * a = q + 1 := by dsimp [a]; omega
+  apply ES_of_shift_divisor p a q hp ha
+  · rw [he]
+    simpa only [Nat.add_comm q 1, ← Nat.add_assoc] using hq.add (dvd_refl q)
+  · rw [he, Nat.mod_eq_of_lt (show q < q + 1 by omega)]
+    omega
+
+/-- The `u=2` unweighted slice covers a divisor `7 mod 8` of `p+2`. -/
+theorem ES_of_p2_divisor {p q : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hq : q ∣ p + 2) (hmod : q % 8 = 7) : ES p := by
+  apply (ES_iff_dual_divisor hp hp4).mpr
+  exact Or.inl ⟨1, 2, q, by decide, by decide, by simpa using hq, hmod⟩
+
+/-- A divisor `5 mod 8` of `p+2` is also sufficient: its complementary
+factor is `7 mod 8` when `p = 1 mod 8`. -/
+theorem ES_of_p2_divisor_five {p q : ℕ} (hp : p.Prime) (hp8 : p % 8 = 1)
+    (hq : q ∣ p + 2) (hmod : q % 8 = 5) : ES p := by
+  obtain ⟨s, hs⟩ := hq
+  have hm := congrArg (fun n : ℕ => n % 8) hs
+  have hh : (p + 2) % 8 = 3 := by omega
+  change (p + 2) % 8 = (q * s) % 8 at hm
+  rw [hh, Nat.mul_mod q s 8, hmod] at hm
+  exact ES_of_p2_divisor hp (by omega) ⟨q, by rw [hs, Nat.mul_comm]⟩ (by omega)
+
+/-- Any hypothetical counterexample in the hard classes must satisfy all
+three residue restrictions on the divisors of its nearby integers. -/
+theorem nearby_divisor_constraints_of_no_ES {p : ℕ} (hp : p.Prime)
+    (hp8 : p % 8 = 1) (hno : ¬ ES p) :
+    (∀ q : ℕ, q ∣ p + 1 → q % 4 ≠ 3) ∧
+    (∀ q : ℕ, q ∣ p + 2 → q % 8 = 1 ∨ q % 8 = 3) ∧
+    (∀ q : ℕ, q ∣ p + 4 → q % 4 ≠ 3) := by
+  refine ⟨fun q hq hm => hno (ES_of_p1_divisor hp.pos hq hm), ?_,
+    fun q hq hm => hno (ES_of_p4_divisor p q hp.pos hq hm)⟩
+  intro q hq
+  have h5 : q % 8 ≠ 5 := fun h => hno (ES_of_p2_divisor_five hp hp8 hq h)
+  have h7 : q % 8 ≠ 7 := fun h => hno (ES_of_p2_divisor hp (by omega) hq h)
+  have hodd : q % 2 = 1 := by
+    by_contra h
+    have hq2 : 2 ∣ q := Nat.dvd_of_mod_eq_zero (by omega)
+    have hh := Nat.dvd_iff_mod_eq_zero.mp (hq2.trans hq)
+    omega
+  omega
+
+private theorem nearby131041_p1 :
+    ∀ q : ℕ, q ∣ 131041 + 1 → q % 4 ≠ 3 := by
+  intro d hd
+  change d ∣ 2 ^ 1 * 65521 ^ 1 at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 65521 by norm_num)).mp hb
+  interval_cases i <;> interval_cases j <;> decide
+
+private theorem nearby131041_p2 :
+    ∀ q : ℕ, q ∣ 131041 + 2 → q % 8 = 1 ∨ q % 8 = 3 := by
+  intro d hd
+  change d ∣ 3 ^ 1 * (11 ^ 2 * 19 ^ 2) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨c, e, hc, he, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 3 by decide)).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 11 by decide)).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 19 by decide)).mp he
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> decide
+
+private theorem nearby131041_p4 :
+    ∀ q : ℕ, q ∣ 131041 + 4 → q % 4 ≠ 3 := by
+  intro d hd
+  change d ∣ 5 ^ 1 * 26209 ^ 1 at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 5 by decide)).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 26209 by norm_num)).mp hb
+  interval_cases i <;> interval_cases j <;> decide
+
+private def offsetWitness (p r : ℕ) : Prop :=
+  ∃ x d : ℕ, 4 * x = p + r ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1)
+
+private theorem no_offset131041_3 : ¬ offsetWitness 131041 3 := by
+  rintro ⟨x, d, hx, hd, hs⟩
+  have he : x = 32761 := by omega
+  subst x
+  change d ∣ 181 ^ 4 at hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 181 by norm_num)).mp hd
+  interval_cases i <;> norm_num at hs
+
+private theorem no_offset131041_7 : ¬ offsetWitness 131041 7 := by
+  rintro ⟨x, d, hx, hd, hs⟩
+  have he : x = 32762 := by omega
+  subst x
+  change d ∣ 2 ^ 2 * 16381 ^ 2 at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 16381 by norm_num)).mp hb
+  interval_cases i <;> interval_cases j <;> norm_num at hs
+
+private theorem no_offset131041_11 : ¬ offsetWitness 131041 11 := by
+  rintro ⟨x, d, hx, hd, hs⟩
+  have he : x = 32763 := by omega
+  subst x
+  change d ∣ 3 ^ 2 * (67 ^ 2 * 163 ^ 2) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨c, e, hc, he, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 3 by decide)).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 67 by norm_num)).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 163 by norm_num)).mp he
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at hs
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+/-- The nearby tests and the first three short offsets can all fail beyond
+the certified block, even though a later offset proves ES. -/
+theorem nearby_tests_and_small_offsets_miss_131041 :
+    (131041 : ℕ).Prime ∧ 131041 % 120120 ∈ remaining120120 ∧
+      (∀ q : ℕ, q ∣ 131041 + 1 → q % 4 ≠ 3) ∧
+      (∀ q : ℕ, q ∣ 131041 + 2 → q % 8 = 1 ∨ q % 8 = 3) ∧
+      (∀ q : ℕ, q ∣ 131041 + 4 → q % 4 ≠ 3) ∧
+      (¬ offsetWitness 131041 3) ∧ (¬ offsetWitness 131041 7) ∧
+      (¬ offsetWitness 131041 11) ∧ offsetWitness 131041 23 ∧ ES 131041 := by
+  have hp : Nat.Prime 131041 := by norm_num
+  refine ⟨hp, by decide, nearby131041_p1, nearby131041_p2, nearby131041_p4,
+    no_offset131041_3, no_offset131041_7, no_offset131041_11,
+    ⟨32766, 1849, by decide, by decide, Or.inl (by decide)⟩, ?_⟩
+  exact (ES_iff_short_offset_branches hp (by decide)).mpr
+    ⟨23, 32766, 1849, by decide, by decide, by decide, by decide, by decide, Or.inl (by decide)⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3531,6 +3659,8 @@ theorem offset7_both_branches_5569 :
 #print axioms erdos_242_iff_rigid_remaining_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
+#print axioms nearby_divisor_constraints_of_no_ES
+#print axioms nearby_tests_and_small_offsets_miss_131041
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
