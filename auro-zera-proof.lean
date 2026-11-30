@@ -23,8 +23,8 @@ We prove this by:
    with r ∣ (u+v). The "good divisor ≡ 3 mod 4" is r itself, dividing the sum
    u+v — this is forced: p ≡ 1 mod 4 makes all divisors of p ≡ 1 mod 4, so the
    3-mod-4 material can only enter through the auxiliary modulus r Verified for all 20,513 hard primes up to
-   10^7 with r ≤ 107 ≤ 0.457·log²p . Dyachenko 2025
-   (arXiv:2511.07465) proves it unconditionally with r = O(log p).
+   10^7 with r ≤ 107 ≤ 0.457·log²p. The infinite existence step is
+   assumed here; see `DyachenkoAudit.lean` for a gap in the cited preprint.
 5. **Scaling**: ES(a) → ES(a·b).
 6. **Strong induction**: All n ≥ 2 reduce to primes via scaling.
 
@@ -41,8 +41,7 @@ The one remaining `sorry`-equivalent is `good_divisor_exists`: a strictly weaker
 more structured axiom than the previous `es_witness_exists`. The old axiom demanded
 a magic y with (r·y − p·x) ∣ p·x·y; the new one demands only a divisor pair u,v of
 p·x summing to 0 mod r. The bridge from (W) to ES p is fully proved
-(`es_divisor_pair`), shrinking the unproved surface to the exact number-theoretic
-atom supplied by Dyachenko's affine-lattice theorem.
+(`es_divisor_pair`); the existence of a witness is not proved here.
 
 Fixed all compile errors.
 -/
@@ -53,6 +52,7 @@ import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.IntervalCases
+import Mathlib.Tactic.LinearCombination
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.NumberTheory.SumTwoSquares
 import Mathlib.Data.Nat.GCD.Basic
@@ -702,7 +702,8 @@ Experimental status:
   - all 20,513 hard primes ≤ 10^7: witness exists, max minimal r = 107;
   - r/log²p ≤ 0.457, stable across the range;
   - the u = 1 simplification FAILS (p = 2521) — the pair form is minimal;
-  - Dyachenko 2025 (arXiv:2511.07465) proves (W) unconditionally, r = O(log p).
+  - The cited lattice argument in arXiv:2511.07465v1 has a false box lemma
+    (Proposition 9.25); see `DyachenkoAudit.lean`.
 
 (The historical finite list of 71 r-values ≡ 3 (mod 4) sufficient up to 10^10
 is retained in the project notes; it is superseded by the unbounded form (W).)
@@ -934,8 +935,7 @@ theorem ES_prime_mod24_one {p : ℕ} (hp : Nat.Prime p) (h : p % 24 = 1) : ES p 
 - For p ≡ 3 mod 4: direct elementary families.
 - For p ≡ 1 mod 4: the divisor-pair bridge (es_divisor_pair) with a witness from
   good_divisor_exists — r ≡ 3 mod 4 (forced), r ∣ (u+v), covering the infinite tail.
-- Sufficiency: computational verification (max minimal r = 107 up to 10⁷,
-  r ≤ 0.457·log²p) + Dyachenko's lattice bound r = O(log p).
+- The witness for the remaining primes is an additional axiom.
 -/
 theorem ES_prime (p : ℕ) (hp : Nat.Prime p) : ES p := by
   -- Handle p = 2 directly
@@ -1054,7 +1054,7 @@ theorem ES_scale {a : ℕ} (ha : ES a) (_ha_pos : 0 < a) {b : ℕ} (hb : 0 < b) 
     - Strictly weaker than the previous `es_witness_exists` axiom (the bridge
       (W) → ES p is now fully proved as `es_divisor_pair`)
     - Computationally verified for all hard primes up to 10^7 (max r = 107)
-    - Proved unconditionally by Dyachenko (arXiv:2511.07465) via affine lattice theory
+    - Not discharged by the cited affine-lattice argument (see `DyachenkoAudit.lean`).
     -/
 theorem ErdosStraus_conjecture : ∀ n : ℕ, 2 ≤ n → ES n := by
   intro n
@@ -1296,10 +1296,182 @@ theorem erdos_242_iff_rigid :
   obtain ⟨x, y, z, hx, hxy, hyz, heq⟩ := hall p hgt
   exact ⟨x, y, z, hx, by omega, by omega, heq⟩
 
+/-- Exact factor criterion with a linear bound on the offset `r`.
+The factors are the positive residuals `r*y - p*x` and `r*z - p*x`. -/
+def BoundedFactors (p : ℕ) : Prop :=
+  ∃ r x d e : ℕ, 0 < r ∧ r ≤ 2 * p ∧ 4 * x = p + r ∧
+    0 < d ∧ d ≤ e ∧ d * e = (p * x)^2 ∧ r ∣ (p * x + d) ∧ r ∣ (p * x + e)
+
+private theorem factor_algebra {r N y z d e : ℕ} (hy : r * y = N + d)
+    (hz : r * z = N + e) :
+    (r : ℤ) * ((r : ℤ) * y * z - N * ((y : ℤ) + z)) =
+      (d : ℤ) * e - (N : ℤ)^2 := by
+  have hy' : (r : ℤ) * y = (N : ℤ) + d := by exact_mod_cast hy
+  have hz' : (r : ℤ) * z = (N : ℤ) + e := by exact_mod_cast hz
+  linear_combination ((r : ℤ) * z - N) * hy' + (d : ℤ) * hz'
+
+theorem ES_iff_boundedFactors {p : ℕ} (hp : 2 < p) :
+    ES p ↔ BoundedFactors p := by
+  constructor
+  · intro hes
+    obtain ⟨x, y, z, hx, hxy, hyz, h⟩ := ES_ordered hp hes
+    have hpq : (0 : ℚ) < p := by exact_mod_cast (show 0 < p by omega)
+    have hxq : (0 : ℚ) < x := by exact_mod_cast (show 0 < x by omega)
+    have hyq : (0 : ℚ) < y := by exact_mod_cast (show 0 < y by omega)
+    have hzq : (0 : ℚ) < z := by exact_mod_cast (show 0 < z by omega)
+    have hmin : (1 : ℚ) / x < 4 / p := by
+      rw [h]
+      linarith only [one_div_pos.mpr hyq, one_div_pos.mpr hzq]
+    have hmax : (4 : ℚ) / p ≤ 3 / x := by
+      have hy' : (1 : ℚ) / y ≤ 1 / x :=
+        div_le_div_of_nonneg_left (by norm_num) hxq (by exact_mod_cast hxy.le)
+      have hz' : (1 : ℚ) / z ≤ 1 / x :=
+        div_le_div_of_nonneg_left (by norm_num) hxq (by exact_mod_cast (hxy.trans hyz).le)
+      rw [h]
+      calc
+        (1 : ℚ) / x + 1 / y + 1 / z ≤ 1 / x + 1 / x + 1 / x := by linarith
+        _ = 3 / x := by ring
+    have hlo' : (p : ℚ) < 4 * x := by
+      simpa using (div_lt_div_iff₀ hxq hpq).mp hmin
+    have hhi' : (4 : ℚ) * x ≤ 3 * p := (div_le_div_iff₀ hpq hxq).mp hmax
+    have hlo : p < 4 * x := by exact_mod_cast hlo'
+    have hhi : 4 * x ≤ 3 * p := by exact_mod_cast hhi'
+    let r := 4 * x - p
+    have hr : 0 < r := by dsimp [r]; omega
+    have hrhi : r ≤ 2 * p := by dsimp [r]; omega
+    have hpxr : 4 * x = p + r := by dsimp [r]; omega
+    have hpxrq : (4 : ℚ) * x = (p : ℚ) + r := by exact_mod_cast hpxr
+    have hres : (r : ℚ) / ((p : ℚ) * x) = 1 / y + 1 / z := by
+      calc
+        (r : ℚ) / ((p : ℚ) * x) = 4 / p - 1 / x := by
+          field_simp
+          linarith only [hpxrq]
+        _ = 1 / y + 1 / z := by rw [h]; ring
+    have hNq : (0 : ℚ) < (p : ℚ) * x := mul_pos hpq hxq
+    have hyN' : (p : ℚ) * x < (r : ℚ) * y := by
+      have hlt : (1 : ℚ) / y < (r : ℚ) / ((p : ℚ) * x) := by
+        rw [hres]
+        linarith only [one_div_pos.mpr hzq]
+      simpa using (div_lt_div_iff₀ hyq hNq).mp hlt
+    have hyN : p * x < r * y := by exact_mod_cast hyN'
+    have hyz' : r * y ≤ r * z := Nat.mul_le_mul_left r hyz.le
+    let d := r * y - p * x
+    let e := r * z - p * x
+    have hy' : r * y = p * x + d := by dsimp [d]; omega
+    have hz' : r * z = p * x + e := by dsimp [e]; omega
+    have hcleared' : (r : ℚ) * y * z = (p : ℚ) * x * ((y : ℚ) + z) := by
+      field_simp at hres
+      nlinarith only [hres]
+    have hcleared : r * y * z = p * x * (y + z) := by exact_mod_cast hcleared'
+    have hclearedZ : (r : ℤ) * y * z = ((p * x : ℕ) : ℤ) * ((y : ℤ) + z) := by
+      exact_mod_cast hcleared
+    have hfac := factor_algebra hy' hz'
+    rw [hclearedZ, sub_self, mul_zero] at hfac
+    have hfacZ : (d : ℤ) * e = ((p * x : ℕ) : ℤ)^2 := sub_eq_zero.mp hfac.symm
+    have hfacN : d * e = (p * x)^2 := by exact_mod_cast hfacZ
+    exact ⟨r, x, d, e, hr, hrhi, hpxr, by omega, by omega, hfacN, ⟨y, hy'.symm⟩, ⟨z, hz'.symm⟩⟩
+  · rintro ⟨r, x, d, e, hr, _, hpxr, hd, hde, hfac, ⟨y, hy⟩, ⟨z, hz⟩⟩
+    have hx : 0 < x := by omega
+    have hy0 : 0 < y := by
+      by_contra h
+      have : y = 0 := by omega
+      simp [this] at hy
+      omega
+    have hz0 : 0 < z := by
+      by_contra h
+      have : z = 0 := by omega
+      simp [this] at hz
+      omega
+    have hfacZ : (d : ℤ) * e = ((p * x : ℕ) : ℤ)^2 := by exact_mod_cast hfac
+    have hcleared := factor_algebra hy.symm hz.symm
+    rw [hfacZ, sub_self] at hcleared
+    have hrZ : (r : ℤ) ≠ 0 := by exact_mod_cast hr.ne'
+    have hfZ := sub_eq_zero.mp ((mul_eq_zero.mp hcleared).resolve_left hrZ)
+    have hfN : r * y * z = p * x * (y + z) := by exact_mod_cast hfZ
+    have hfQ : (r : ℚ) * y * z = (p : ℚ) * x * ((y : ℚ) + z) := by exact_mod_cast hfN
+    have hpxrq : (4 : ℚ) * x = (p : ℚ) + r := by exact_mod_cast hpxr
+    have hpq : (0 : ℚ) < p := by exact_mod_cast (show 0 < p by omega)
+    have hxq : (0 : ℚ) < x := by exact_mod_cast hx
+    have hyq : (0 : ℚ) < y := by exact_mod_cast hy0
+    have hzq : (0 : ℚ) < z := by exact_mod_cast hz0
+    refine ⟨x, y, z, hx, hy0, hz0, ?_⟩
+    calc
+      (4 : ℚ) / p = 1 / x + (r : ℚ) / ((p : ℚ) * x) := by
+        field_simp
+        linear_combination (p : ℚ) * hpxrq
+      _ = 1 / x + (1 / y + 1 / z) := by
+        congr 1
+        field_simp
+        nlinarith only [hfQ]
+      _ = 1 / x + 1 / y + 1 / z := by rw [add_assoc]
+
+/-- The conjecture reduced to the exact bounded factor condition on rigid primes. -/
+theorem erdos_242_iff_rigid_boundedFactors :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → BoundedFactors p) := by
+  rw [erdos_242_iff_rigid]
+  have hpgt (p : ℕ) (hp : RigidPrime p) : 2 < p := by
+    have hge := hp.1.two_le
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  exact ⟨fun h p hp => (ES_iff_boundedFactors (hpgt p hp)).mp (h p hp),
+    fun h p hp => (ES_iff_boundedFactors (hpgt p hp)).mpr (h p hp)⟩
+
+private theorem offset_coprime {p r x : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (_hr : 0 < r) (hbound : r ≤ 2 * p) (hx : 4 * x = p + r) :
+    r.Coprime (p * x) := by
+  have hpr : ¬ p ∣ r := by
+    rintro ⟨k, hk⟩
+    have hk0 : k ≠ 0 := by rintro rfl; simp at hk; omega
+    have hk2 : k ≤ 2 :=
+      Nat.le_of_mul_le_mul_left (show p * k ≤ p * 2 by omega) hp.pos
+    interval_cases k <;> omega
+  have hrx : r.Coprime x := by
+    apply Nat.coprime_of_dvd
+    intro k hk hkr hkx
+    have hkp : k ∣ p := (Nat.dvd_add_iff_left hkr).mpr (hx ▸ Dvd.dvd.mul_left hkx 4)
+    exact hpr (((Nat.prime_dvd_prime_iff_eq hk hp).mp hkp) ▸ hkr)
+  exact (hp.coprime_iff_not_dvd.mpr hpr).symm.mul_right hrx
+
+/-- For a prime `p ≡ 1 (mod 4)`, only the smaller factor and its one congruence
+need to be searched. The complementary factor automatically obeys the same congruence. -/
+theorem ES_iff_singleFactor {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ES p ↔ ∃ r x d : ℕ, 0 < r ∧ r ≤ 2 * p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ≤ p * x ∧ d ∣ (p * x)^2 ∧ r ∣ (p * x + d) := by
+  have hp2 := hp.two_le
+  rw [ES_iff_boundedFactors (by omega)]
+  constructor
+  · rintro ⟨r, x, d, e, hr, hbound, hx, hd, hde, hfac, hrd, _⟩
+    have hdle : d ≤ p * x := by
+      by_contra h
+      have hlt : p * x < d := by omega
+      have hle := Nat.mul_le_mul_left (p * x) (hlt.le.trans hde)
+      have hlt' := Nat.mul_lt_mul_of_pos_right hlt (show 0 < e by omega)
+      have hbad : (p * x) ^ 2 < d * e :=
+        lt_of_le_of_lt (by simpa [pow_two] using hle) hlt'
+      exact (ne_of_lt hbad) hfac.symm
+    exact ⟨r, x, d, hr, hbound, hx, hd, hdle, ⟨e, hfac.symm⟩, hrd⟩
+  · rintro ⟨r, x, d, hr, hbound, hx, hd, hdle, ⟨e, hfac⟩, hrd⟩
+    have hde : d ≤ e := by
+      by_contra h
+      have hlt : e < d := lt_of_not_ge h
+      have h₁ := Nat.mul_lt_mul_of_pos_left hlt hd
+      have h₂ : d * d ≤ (p * x)^2 := by simpa [pow_two] using Nat.mul_le_mul hdle hdle
+      rw [← hfac] at h₁
+      exact (not_lt_of_ge h₂) h₁
+    have hcop := offset_coprime hp hp4 hr hbound hx
+    have hprod := Dvd.dvd.mul_right hrd e
+    rw [Nat.add_mul, ← hfac, pow_two, ← Nat.mul_add] at hprod
+    rw [Nat.add_comm e (p * x)] at hprod
+    exact ⟨r, x, d, e, hr, hbound, hx, hd, hde, hfac.symm, hrd,
+      hcop.dvd_of_dvd_mul_left hprod⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
 #print axioms erdos_242_iff_rigid
+#print axioms erdos_242_iff_rigid_boundedFactors
+#print axioms ES_iff_singleFactor
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
