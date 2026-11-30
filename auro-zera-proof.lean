@@ -1760,12 +1760,10 @@ theorem rigidPrime_iff_bounded (p : ℕ) :
     · intro k e hk he hd he4 hm hc
       exact hke ⟨k, e, hk, he, exact_pair_bound hk he hd hm hc, hd, he4, hm, hc⟩
 
-/-- Removing `gcd(d,N)` converts the square-divisor test to two coprime
-factors of `N` whose sum is divisible by the same offset. -/
-private theorem primitive_pair_of_square_divisor {r N d : ℕ}
-    (hN : 0 < N) (hd : 0 < d) (hsq : d ∣ N ^ 2)
-    (hcop : r.Coprime N) (hmod : r ∣ N + d) :
-    ∃ u v : ℕ, 0 < u ∧ 0 < v ∧ u.Coprime v ∧ u * v ∣ N ∧ r ∣ u + v := by
+private theorem square_divisor_normal_form {N d : ℕ}
+    (hN : 0 < N) (hd : 0 < d) (hsq : d ∣ N ^ 2) :
+    ∃ u v a : ℕ, 0 < u ∧ 0 < v ∧ 0 < a ∧ u.Coprime v ∧
+      N = a * u * v ∧ d = a * u ^ 2 := by
   let g := d.gcd N
   let u := d / g
   let v := N / g
@@ -1782,11 +1780,22 @@ private theorem primitive_pair_of_square_divisor {r N d : ℕ}
     exact hsq
   have hug : u ∣ g :=
     (huv.pow_right 2).dvd_of_dvd_mul_right (Nat.dvd_of_mul_dvd_mul_left hg hdiv)
-  have hprod : u * v ∣ N := hgv ▸ Nat.mul_dvd_mul hug (dvd_refl v)
-  have hsum : g * (u + v) = N + d := by rw [Nat.mul_add, hgu, hgv, Nat.add_comm]
-  have hgm : r ∣ g * (u + v) := by rwa [hsum]
-  have hrsum : r ∣ u + v := (hcop.of_dvd_right hgN).dvd_of_dvd_mul_left hgm
-  exact ⟨u, v, hu, hv, huv, hprod, hrsum⟩
+  obtain ⟨a, ha⟩ := hug
+  have hapos : 0 < a := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at ha; omega)
+  refine ⟨u, v, a, hu, hv, hapos, huv, ?_, ?_⟩
+  · rw [← hgv, ha]; ring
+  · rw [← hgu, ha]; ring
+
+private theorem primitive_pair_of_square_divisor {r N d : ℕ}
+    (hN : 0 < N) (hd : 0 < d) (hsq : d ∣ N ^ 2)
+    (hcop : r.Coprime N) (hmod : r ∣ N + d) :
+    ∃ u v : ℕ, 0 < u ∧ 0 < v ∧ u.Coprime v ∧ u * v ∣ N ∧ r ∣ u + v := by
+  obtain ⟨u, v, a, hu, hv, _, huv, hN', hd'⟩ := square_divisor_normal_form hN hd hsq
+  have hdiv : a * u ∣ N := ⟨v, hN'⟩
+  have he : N + d = (a * u) * (u + v) := by rw [hN', hd']; ring
+  rw [he] at hmod
+  exact ⟨u, v, hu, hv, huv, ⟨a, by rw [hN']; ring⟩,
+    (hcop.of_dvd_right hdiv).dvd_of_dvd_mul_left hmod⟩
 
 /-- For a prime in the hard classes the original factor-pair bridge is also
 necessary, even if the factors are required coprime with product dividing `p*x`. -/
@@ -1831,6 +1840,32 @@ theorem erdos_242_iff_rigidDivisorExistence :
     exact es_divisor_pair p r ((p + r) / 4) u v hp.1.pos (by omega) (by omega)
       hu hv hud hvd hsum
 
+private theorem primitive_pair_remove_prime {p r x u v : ℕ} (hp : p.Prime)
+    (hu : 0 < u) (hv : 0 < v) (hcop : u.Coprime v) (hprod : u * v ∣ p * x)
+    (hsum : r ∣ u + v) :
+    ∃ a b : ℕ, 0 < a ∧ 0 < b ∧ a.Coprime b ∧ a * b ∣ x ∧
+      (r ∣ a + b ∨ r ∣ p * a + b) := by
+  obtain ⟨s, t, hsp, htx, hst⟩ := exists_dvd_and_dvd_of_dvd_mul hprod
+  rcases hp.eq_one_or_self_of_dvd s hsp with hs | hs
+  · have hst' : u * v = t := by simpa [hs] using hst
+    exact ⟨u, v, hu, hv, hcop, hst'.symm ▸ htx, Or.inl hsum⟩
+  · have hst' : u * v = p * t := by simpa [hs] using hst
+    have hpuv : p ∣ u * v := hst'.symm ▸ Nat.dvd_mul_right p t
+    rcases hp.dvd_mul.mp hpuv with hpu | hpv
+    · obtain ⟨w, hw⟩ := hpu
+      have hwv : w * v = t := Nat.eq_of_mul_eq_mul_left hp.pos (by
+        rw [hw] at hst'; simpa only [mul_assoc] using hst')
+      have hw0 : 0 < w := Nat.pos_of_ne_zero (fun h => hu.ne' (hw.trans (by simp [h])))
+      exact ⟨w, v, hw0, hv, (hcop.symm.of_dvd_right ⟨p, by rw [hw]; ring⟩).symm,
+        hwv.symm ▸ htx, Or.inr (hw ▸ hsum)⟩
+    · obtain ⟨w, hw⟩ := hpv
+      have hwu : w * u = t := Nat.eq_of_mul_eq_mul_left hp.pos (by
+        rw [hw] at hst'; linear_combination hst')
+      have hw0 : 0 < w := Nat.pos_of_ne_zero (fun h => hv.ne' (hw.trans (by simp [h])))
+      have hsum' : r ∣ p * w + u := by rw [← hw, Nat.add_comm]; exact hsum
+      exact ⟨w, u, hw0, hu, (hcop.of_dvd_right ⟨p, by rw [hw]; ring⟩).symm,
+        hwu.symm ▸ htx, Or.inr hsum'⟩
+
 /-- Factoring out the prime reduces the search to coprime divisor pairs of
 `x`, with either an ordinary or a `p`-weighted sum. -/
 theorem ES_iff_primitive_pair_on_x {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
@@ -1840,28 +1875,8 @@ theorem ES_iff_primitive_pair_on_x {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
   · intro hs
     obtain ⟨r, x, u, v, hr, hb, hx, hu, hv, hcop, hprod, hsum⟩ :=
       (ES_iff_primitive_pair hp hp4).mp hs
-    obtain ⟨s, t, hsp, htx, hst⟩ := exists_dvd_and_dvd_of_dvd_mul hprod
-    rcases hp.eq_one_or_self_of_dvd s hsp with hs | hs
-    · have hst' : u * v = t := by simpa [hs] using hst
-      exact ⟨r, x, u, v, hr, hb, hx, hu, hv, hcop, hst'.symm ▸ htx, Or.inl hsum⟩
-    · have hst' : u * v = p * t := by simpa [hs] using hst
-      have hpuv : p ∣ u * v := hst'.symm ▸ Nat.dvd_mul_right p t
-      rcases hp.dvd_mul.mp hpuv with hpu | hpv
-      · obtain ⟨w, hw⟩ := hpu
-        have hwv : w * v = t := Nat.eq_of_mul_eq_mul_left hp.pos (by
-          rw [hw] at hst'; simpa only [mul_assoc] using hst')
-        have hw0 : 0 < w := Nat.pos_of_ne_zero (fun h => hu.ne' (hw.trans (by simp [h])))
-        exact ⟨r, x, w, v, hr, hb, hx, hw0, hv,
-          (hcop.symm.of_dvd_right ⟨p, by rw [hw]; ring⟩).symm,
-          hwv.symm ▸ htx, Or.inr (hw ▸ hsum)⟩
-      · obtain ⟨w, hw⟩ := hpv
-        have hwu : w * u = t := Nat.eq_of_mul_eq_mul_left hp.pos (by
-          rw [hw] at hst'; linear_combination hst')
-        have hw0 : 0 < w := Nat.pos_of_ne_zero (fun h => hv.ne' (hw.trans (by simp [h])))
-        have hsum' : r ∣ p * w + u := by rw [← hw, Nat.add_comm]; exact hsum
-        exact ⟨r, x, w, u, hr, hb, hx, hw0, hu,
-          (hcop.of_dvd_right ⟨p, by rw [hw]; ring⟩).symm,
-          hwu.symm ▸ htx, Or.inr hsum'⟩
+    obtain ⟨a, b, ha, hb', hc, hd, h⟩ := primitive_pair_remove_prime hp hu hv hcop hprod hsum
+    exact ⟨r, x, a, b, hr, hb, hx, ha, hb', hc, hd, h⟩
   · rintro ⟨r, x, u, v, hr, hb, hx, hu, hv, hcop, hprod, hsum | hsum⟩
     all_goals
       have huX := (Nat.dvd_mul_right u v).trans hprod
@@ -2774,6 +2789,111 @@ theorem erdos_242_iff_rigid_dual_divisor :
   exact ⟨fun h p hp => (ES_iff_dual_divisor hp.1 (h4 p hp)).mp (h p hp),
     fun h p hp => (ES_iff_dual_divisor hp.1 (h4 p hp)).mpr (h p hp)⟩
 
+/-- After fixing `x`, both primitive branches use divisors of `x^2`.
+The congruence for the weighted branch comes from `p*u+v+r*u = v*(4*d+1)`. -/
+theorem offset_branches_iff_square_divisors {p r x : ℕ}
+    (hx : 4 * x = p + r) (hx0 : 0 < x) (hc : r.Coprime x) :
+    (∃ u v : ℕ, 0 < u ∧ 0 < v ∧ u.Coprime v ∧ u * v ∣ x ∧
+      (r ∣ u + v ∨ r ∣ p * u + v)) ↔
+    (∃ d : ℕ, 0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1)) := by
+  have translate {u v a d : ℕ} (hx' : x = a * u * v) (hd : d = a * u ^ 2) :
+      (r ∣ u + v ∨ r ∣ p * u + v) ↔ (r ∣ x + d ∨ r ∣ 4 * d + 1) := by
+    have hux : a * u ∣ x := ⟨v, hx'⟩
+    have hvx : v ∣ x := ⟨a * u, by rw [hx']; ring⟩
+    have he : x + d = (a * u) * (u + v) := by rw [hx', hd]; ring
+    have hw : p * u + v + r * u = v * (4 * d + 1) := by
+      rw [hd]
+      have h4 : 4 * (a * u * v) = p + r := by rwa [← hx']
+      calc
+        _ = (p + r) * u + v := by ring
+        _ = (4 * (a * u * v)) * u + v := by rw [h4]
+        _ = _ := by ring
+    have hplain : r ∣ x + d ↔ r ∣ u + v := by
+      rw [he]
+      exact (hc.of_dvd_right hux).dvd_mul_left
+    have hweighted : r ∣ p * u + v ↔ r ∣ 4 * d + 1 := by
+      have hh : r ∣ p * u + v ↔ r ∣ p * u + v + r * u :=
+        Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)
+      rw [hh, hw]
+      exact (hc.of_dvd_right hvx).dvd_mul_left
+    rw [hplain, hweighted]
+  constructor
+  · rintro ⟨u, v, hu, hv, _, ⟨a, ha⟩, h⟩
+    have ha0 : 0 < a := Nat.pos_of_ne_zero (fun hz => by rw [hz, mul_zero] at ha; omega)
+    have hx' : x = a * u * v := by rw [ha]; ring
+    have hd : a * u ^ 2 ∣ x ^ 2 := ⟨a * v ^ 2, by rw [hx']; ring⟩
+    exact ⟨a * u ^ 2, by positivity, hd, (translate hx' rfl).mp h⟩
+  · rintro ⟨d, hd, hsq, h⟩
+    obtain ⟨u, v, a, hu, hv, _, huv, hx', hd'⟩ := square_divisor_normal_form hx0 hd hsq
+    exact ⟨u, v, hu, hv, huv, ⟨a, by rw [hx']; ring⟩, (translate hx' hd').mpr h⟩
+
+/-- A complete short-offset test that never factors a product containing `p`. -/
+theorem ES_iff_short_offset_branches {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ES p ↔ ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1) := by
+  constructor
+  · intro hs
+    obtain ⟨r, x, d, hr, hb, hx, hd, hsq, hrd⟩ := (ES_iff_short_factor hp hp4).mp hs
+    have hx0 : 0 < x := by omega
+    have hN := Nat.mul_pos hp.pos hx0
+    have hc := offset_coprime hp hp4 hr (by omega) hx
+    obtain ⟨u, v, hu, hv, huv, hdiv, hsum⟩ :=
+      primitive_pair_of_square_divisor hN hd hsq hc hrd
+    obtain ⟨d', hd', hsq', hrd'⟩ :=
+      (offset_branches_iff_square_divisors hx hx0 (hc.of_dvd_right (Nat.dvd_mul_left x p))).mp
+        (primitive_pair_remove_prime hp hu hv huv hdiv hsum)
+    exact ⟨r, x, d', hr, hb, hx, hd', hsq', hrd'⟩
+  · rintro ⟨r, x, d, hr, hb, hx, hd, hsq, hrd⟩
+    have hc := offset_coprime hp hp4 hr (by omega) hx
+    obtain ⟨u, v, hu, hv, _, hprod, hsum | hsum⟩ :=
+      (offset_branches_iff_square_divisors hx (by omega)
+        (hc.of_dvd_right (Nat.dvd_mul_left x p))).mpr ⟨d, hd, hsq, hrd⟩
+    all_goals
+      have huX := (Nat.dvd_mul_right u v).trans hprod
+      have hvX := (Nat.dvd_mul_left v u).trans hprod
+    · exact es_divisor_pair p r x u v hp.pos hr hx hu hv
+        (Dvd.dvd.mul_left huX p) (Dvd.dvd.mul_left hvX p) hsum
+    · exact es_divisor_pair p r x (p * u) v hp.pos hr hx (Nat.mul_pos hp.pos hu) hv
+        (Nat.mul_dvd_mul (dvd_refl p) huX) (Dvd.dvd.mul_left hvX p) hsum
+
+/-- At `r=55` the unweighted congruence works for `p=2521` but the weighted one fails. -/
+theorem offset55_only_unweighted_2521 :
+    (∃ d : ℕ, 0 < d ∧ d ∣ 644 ^ 2 ∧ 55 ∣ 644 + d) ∧
+      ¬ ∃ d : ℕ, d ∣ 644 ^ 2 ∧ 55 ∣ 4 * d + 1 := by
+  refine ⟨⟨16, by decide, by decide, by decide⟩, ?_⟩
+  rintro ⟨d, hd, hs⟩
+  change d ∣ 2 ^ 4 * (7 ^ 2 * 23 ^ 2) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨c, e, hc, he, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 7 by decide)).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 23 by decide)).mp he
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at hs
+
+/-- At `r=87` the weighted congruence works for `p=2521` but the unweighted one fails. -/
+theorem offset87_only_weighted_2521 :
+    (∃ d : ℕ, 0 < d ∧ d ∣ 652 ^ 2 ∧ 87 ∣ 4 * d + 1) ∧
+      ¬ ∃ d : ℕ, d ∣ 652 ^ 2 ∧ 87 ∣ 652 + d := by
+  refine ⟨⟨326, by decide, by decide, by decide⟩, ?_⟩
+  rintro ⟨d, hd, hs⟩
+  change d ∣ 2 ^ 4 * 163 ^ 2 at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 163 by norm_num)).mp hb
+  interval_cases i <;> interval_cases j <;> norm_num at hs
+
+/-- A factored short-offset proof target for the full ordered conjecture. -/
+theorem erdos_242_iff_rigid_short_offset_branches :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+        0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1)) := by
+  rw [erdos_242_iff_rigid]
+  have h4 (p : ℕ) (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with hm | hm | hm | hm | hm | hm <;> omega
+  exact ⟨fun h p hp => (ES_iff_short_offset_branches hp.1 (h4 p hp)).mp (h p hp),
+    fun h p hp => (ES_iff_short_offset_branches hp.1 (h4 p hp)).mpr (h p hp)⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2806,6 +2926,10 @@ theorem erdos_242_iff_rigid_dual_divisor :
 #print axioms ES_iff_dual_divisor
 #print axioms modulator_two_needed_for_409
 #print axioms erdos_242_iff_rigid_dual_divisor
+#print axioms offset_branches_iff_square_divisors
+#print axioms offset55_only_unweighted_2521
+#print axioms offset87_only_weighted_2521
+#print axioms erdos_242_iff_rigid_short_offset_branches
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
