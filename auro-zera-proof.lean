@@ -2031,6 +2031,177 @@ theorem no_ED1_2521 :
     rw [ed1_large_none2521] at hh
     contradiction
 
+/-- The nonzero quadratic residues modulo 7. -/
+private def QR7 (n : ℕ) : Prop := n % 7 = 1 ∨ n % 7 = 2 ∨ n % 7 = 4
+
+private theorem qr7_mul {a b : ℕ} (ha : QR7 a) (hb : QR7 b) : QR7 (a * b) := by
+  unfold QR7 at *
+  rcases ha with ha | ha | ha <;> rcases hb with hb | hb | hb <;>
+    rw [Nat.mul_mod a b 7, ha, hb] <;> decide
+
+private theorem qr7_of_prime_factors (d : ℕ) (hd : 0 < d)
+    (hf : ∀ q : ℕ, q.Prime → q ∣ d → QR7 q) : QR7 d := by
+  revert hd hf
+  induction d using Nat.recOnMul with
+  | h0 => omega
+  | h1 => intro _ _; exact Or.inl rfl
+  | hp q hq => intro _ h; exact h q hq (dvd_refl q)
+  | h a b ha hb =>
+    intro hd hf
+    have ha' : 0 < a := Nat.pos_of_ne_zero (fun h => by simp [h] at hd)
+    have hb' : 0 < b := Nat.pos_of_ne_zero (fun h => by simp [h] at hd)
+    exact qr7_mul (ha ha' (fun q hq hqa => hf q hq (hqa.trans (Nat.dvd_mul_right a b))))
+      (hb hb' (fun q hq hqb => hf q hq (hqb.trans (Nat.dvd_mul_left b a))))
+
+/-- At offset 7, a nonresidue prime factor of `x` produces an ED1 witness
+for every `p = 1 (mod 56)`. -/
+theorem ed1_offset7_of_nonresidue {p q : ℕ} (hp : p % 56 = 1)
+    (hq : q.Prime) (hqdiv : q ∣ (p + 7) / 4)
+    (hnr : q % 7 = 3 ∨ q % 7 = 5 ∨ q % 7 = 6) :
+    ∃ d : ℕ, d ∣ p * ((p + 7) / 4) ∧ 7 ∣ d + 1 := by
+  let x := (p + 7) / 4
+  have hx : x % 7 = 2 := by dsimp [x]; omega
+  have h2x : 2 ∣ x := Nat.dvd_of_mod_eq_zero (by dsimp [x]; omega)
+  have finish (d : ℕ) (hd : d ∣ x) (hmod : d % 7 = 6) :
+      ∃ d : ℕ, d ∣ p * x ∧ 7 ∣ d + 1 :=
+    ⟨d, Dvd.dvd.mul_left hd p, Nat.dvd_of_mod_eq_zero (by omega)⟩
+  rcases hnr with h3 | h5 | h6
+  · have hcop : (2 : ℕ).Coprime q := Nat.prime_two.coprime_iff_not_dvd.mpr (by
+      intro h
+      rcases hq.eq_one_or_self_of_dvd 2 h with h' | h' <;> omega)
+    refine finish (2 * q) (hcop.mul_dvd_of_dvd_of_dvd h2x hqdiv) ?_
+    rw [Nat.mul_mod, h3]
+  · obtain ⟨b, hb⟩ := hqdiv
+    have hx' : x = q * b := hb
+    rw [hx', Nat.mul_mod, h5] at hx
+    exact finish b ⟨q, by rw [hx', Nat.mul_comm]⟩ (by omega)
+  · exact finish q hqdiv h6
+
+/-- At offset 7 the square-divisor test cannot beat ED1 on primes
+`p = 1 (mod 56)`. -/
+theorem offset7_square_test_iff_ED1 {p : ℕ} (hprime : p.Prime) (hp : p % 56 = 1) :
+    (∃ d : ℕ, 0 < d ∧ d ∣ (p * ((p + 7) / 4)) ^ 2 ∧ 7 ∣ p * ((p + 7) / 4) + d) ↔
+    (∃ d : ℕ, d ∣ p * ((p + 7) / 4) ∧ 7 ∣ d + 1) := by
+  let x := (p + 7) / 4
+  have hx : x % 7 = 2 := by dsimp [x]; omega
+  have hp7 : p % 7 = 1 := by omega
+  have hm : (p * x) % 7 = 2 := by rw [Nat.mul_mod, hp7, hx]
+  have hN : 0 < p * x := Nat.mul_pos (by omega) (by omega)
+  constructor
+  · rintro ⟨d, hd, hs, hdiv⟩
+    by_contra hno
+    have hall (q : ℕ) (hq : q.Prime) (hqdiv : q ∣ x) : QR7 q := by
+      have hq0 : q % 7 ≠ 0 := by
+        intro hf
+        have h := Nat.dvd_iff_mod_eq_zero.mp ((Nat.dvd_iff_mod_eq_zero.mpr hf).trans hqdiv)
+        omega
+      unfold QR7
+      by_contra hf
+      have hle : q % 7 < 7 := Nat.mod_lt _ (by decide)
+      exact hno (ed1_offset7_of_nonresidue hp hq hqdiv (by omega))
+    have hqr := qr7_of_prime_factors d hd (fun q hq hqd => by
+      have hqN : q ∣ p * x := (hq.dvd_mul.mp (by
+        simpa only [pow_two] using hqd.trans hs)).elim id id
+      rcases hq.dvd_mul.mp hqN with hqp | hqx
+      · have hqp' := (Nat.prime_dvd_prime_iff_eq hq hprime).mp hqp
+        subst q
+        exact Or.inl hp7
+      · exact hall q hq hqx)
+    have hz := Nat.dvd_iff_mod_eq_zero.mp hdiv
+    change (p * x + d) % 7 = 0 at hz
+    rw [Nat.add_mod, hm] at hz
+    unfold QR7 at hqr
+    omega
+  · rintro ⟨d, hd, hdiv⟩
+    have hd0 : 0 < d := Nat.pos_of_ne_zero (fun h => by
+      subst d; exact hN.ne' (zero_dvd_iff.mp hd))
+    refine ⟨p * x * d, Nat.mul_pos hN hd0, ?_, ?_⟩
+    · simpa only [pow_two] using Nat.mul_dvd_mul (dvd_refl (p * x)) hd
+    · have h := Dvd.dvd.mul_left hdiv (p * x)
+      simpa [Nat.mul_add, Nat.add_comm] using h
+
+private theorem offset11_residue_table :
+    ∀ a b : Fin 11, a.val ≠ 0 →
+      (b.val = 2 ∨ b.val = 6 ∨ b.val = 7 ∨ b.val = 8 ∨ b.val = 10) →
+      ∃ j : Fin 5, (4 * a.val * a.val + b.val * 3 ^ j.val) % 11 = 0 := by decide
+
+/-- If 9 divides the first denominator, the powers of 3 in its square
+can move any nonresidue prime factor to the required class modulo 11. -/
+theorem ES_offset11_of_nine_and_nonresidue {p x q : ℕ} (hp : 0 < p)
+    (hx : 4 * x = p + 11) (hx11 : x % 11 ≠ 0) (h9 : 9 ∣ x)
+    (hq : q.Prime) (hqdiv : q ∣ x)
+    (hnr : q % 11 = 2 ∨ q % 11 = 6 ∨ q % 11 = 7 ∨ q % 11 = 8 ∨ q % 11 = 10) :
+    ES p := by
+  have hmod : p ≡ 4 * x [MOD 11] := by rw [hx]; change p % 11 = (p + 11) % 11; omega
+  obtain ⟨j, hj⟩ := offset11_residue_table
+    ⟨x % 11, Nat.mod_lt _ (by decide)⟩ ⟨q % 11, Nat.mod_lt _ (by decide)⟩ hx11 hnr
+  have hrem : 4 * x * x + q * 3 ^ j.val ≡ 0 [MOD 11] := by
+    have h₁ := ((Nat.mod_modEq x 11).mul_left 4).mul (Nat.mod_modEq x 11)
+    have h₂ := (Nat.mod_modEq q 11).mul_right (3 ^ j.val)
+    exact (h₁.add h₂).symm.trans (by simpa [Nat.ModEq] using hj)
+  have hdiv : 11 ∣ p * x + q * 3 ^ j.val :=
+    Nat.modEq_zero_iff_dvd.mp (((hmod.mul_right x).add_right _).trans hrem)
+  have h3 : Nat.Prime 3 := by decide
+  have h3q : (3 : ℕ).Coprime q := h3.coprime_iff_not_dvd.mpr (by
+    intro hd
+    have he := (Nat.prime_dvd_prime_iff_eq h3 hq).mp hd
+    omega)
+  have h9q : (9 : ℕ).Coprime q := h3q.pow_left 2
+  have h9qx : q * 9 ∣ x := h9q.symm.mul_dvd_of_dvd_of_dvd hqdiv h9
+  have hjdiv : 3 ^ j.val ∣ 9 ^ 2 := by
+    have hj' : j.val ≤ 4 := by have := j.isLt; omega
+    exact pow_dvd_pow 3 hj'
+  have hd : q * 3 ^ j.val ∣ (p * x) ^ 2 := by
+    have hd' : q * 3 ^ j.val ∣ (q * 9) ^ 2 := by
+      rw [mul_pow]
+      exact Nat.mul_dvd_mul ⟨q, by ring⟩ hjdiv
+    exact hd'.trans (pow_dvd_pow_of_dvd (Dvd.dvd.mul_left h9qx p) 2)
+  have h11 : Nat.Prime 11 := by decide
+  have hc : (11 : ℕ).Coprime (p * x) := h11.coprime_iff_not_dvd.mpr (by
+    intro h
+    have hx' : ¬ (11 : ℕ) ∣ x := fun hd => hx11 (Nat.dvd_iff_mod_eq_zero.mp hd)
+    rcases h11.dvd_mul.mp h with hpd | hxd
+    · have hh := (hmod.dvd_iff (dvd_refl 11)).mp hpd
+      exact (h11.dvd_mul.mp hh).elim (by decide) hx'
+    · exact hx' hxd)
+  have hN : 0 < p * x := Nat.mul_pos hp (by omega)
+  obtain ⟨u, v, hu, hv, _, huv, hs⟩ :=
+    primitive_pair_of_square_divisor hN (show 0 < q * 3 ^ j.val from
+      Nat.mul_pos hq.pos (by positivity)) hd hc hdiv
+  exact es_divisor_pair p 11 x u v hp (by decide) hx hu hv
+    ((Nat.dvd_mul_right u v).trans huv) ((Nat.dvd_mul_left v u).trans huv) hs
+
+/-- The offset-11 condition applies throughout this progression in the hard class. -/
+theorem ES_offset11_progression (t : ℕ) :
+    (316681 + 526680 * t) % 840 = 1 ∧ ES (316681 + 526680 * t) := by
+  refine ⟨by omega, ?_⟩
+  apply ES_offset11_of_nine_and_nonresidue (x := 79173 + 131670 * t) (q := 19)
+  · omega
+  · omega
+  · omega
+  · exact Nat.dvd_of_mod_eq_zero (by omega)
+  · norm_num
+  · exact Nat.dvd_of_mod_eq_zero (by omega)
+  · decide
+
+/-- The base point of the new progression has no ED1 witness at offset 11. -/
+theorem not_ED1_316681_offset11 :
+    ¬ ∃ d : ℕ, d ∣ 316681 * ((316681 + 11) / 4) ∧ 11 ∣ d + 1 := by
+  rintro ⟨d, hd, h11⟩
+  have hp : Nat.Prime 316681 := by norm_num
+  have h3 : Nat.Prime 3 := by norm_num
+  have h19 : Nat.Prime 19 := by norm_num
+  have h463 : Nat.Prime 463 := by norm_num
+  change d ∣ 316681 ^ 1 * (3 ^ 2 * (19 ^ 1 * 463 ^ 1)) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨c, f, hc, hf, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨g, h, hg, hh, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hf
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow hp).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow h3).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow h19).mp hg
+  obtain ⟨l, hl, rfl⟩ := (Nat.dvd_prime_pow h463).mp hh
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> interval_cases l <;> norm_num at h11
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2045,6 +2216,10 @@ theorem no_ED1_2521 :
 #print axioms erdos_242_iff_rigidDivisorExistence
 #print axioms ES_iff_primitive_pair_on_x
 #print axioms no_ED1_2521
+#print axioms offset7_square_test_iff_ED1
+#print axioms ES_offset11_of_nine_and_nonresidue
+#print axioms ES_offset11_progression
+#print axioms not_ED1_316681_offset11
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
