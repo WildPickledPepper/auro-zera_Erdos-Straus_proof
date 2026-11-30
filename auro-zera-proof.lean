@@ -58,6 +58,7 @@ import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.NumberTheory.SumTwoSquares
 import Mathlib.NumberTheory.PrimesCongruentOne
 import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
+import Mathlib.NumberTheory.LSeries.PrimesInAP
 import Mathlib.Data.Nat.GCD.Basic
 import Mathlib.Data.Nat.ModEq
 import Mathlib.Data.Rat.Defs
@@ -3038,6 +3039,118 @@ theorem erdos_242_iff_rigid_remaining120120 :
   have hh : p % 840 ∈ hard840 := by simpa [hard840] using hhard
   exact (es_or_remaining120120 hp.1 hp13 hh).elim id (h p hp)
 
+/-- Every reduced progression compatible with `1 mod 4` contains arbitrarily
+large primes with a single short-offset divisor satisfying both branches. -/
+theorem arbitrarily_large_primes_with_both_branches
+    {M c : ℕ} (h4 : 4 ∣ M) (hc : c < M) (hc4 : c % 4 = 1) (hcM : c.Coprime M)
+    (N : ℕ) :
+    ∃ p r x d : ℕ, p.Prime ∧ N < p ∧ p ≡ c [MOD M] ∧
+      0 < r ∧ r < p ∧ 4 * x = p + r ∧ 0 < d ∧ d ∣ x ^ 2 ∧
+      r ∣ x + d ∧ r ∣ 4 * d + 1 ∧ ES p := by
+  -- Set K = 3*r-1 with r = M-c. Choose p = -r mod M*K and p = 1 mod r.
+  let r := M - c
+  have hcr : c + r = M := by dsimp [r]; omega
+  have hM4 : M % 4 = 0 := Nat.dvd_iff_mod_eq_zero.mp h4
+  have hr4 : r % 4 = 3 := by omega
+  have hr0 : 0 < r := by omega
+  let K := 3 * r - 1
+  have hK : K + 1 = 3 * r := by dsimp [K]; omega
+  have hK0 : 0 < K := by omega
+  have hrK : r.Coprime K := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqr hqK
+    have hh : q ∣ K + 1 := by rw [hK]; exact Dvd.dvd.mul_left hqr 3
+    exact hq.not_dvd_one ((Nat.dvd_add_iff_right hqK).mpr hh)
+  have hrM : r.Coprime M := (Nat.coprime_self_sub_left hc.le).mpr hcM
+  let L := M * K
+  have hLr : L.Coprime r := (hrM.mul_right hrK).symm
+  have hrL : r ≤ L := by
+    have hm := Nat.mul_le_mul_left M (show 1 ≤ K by omega)
+    simpa only [mul_one] using (show r ≤ M by omega).trans (by simpa only [mul_one] using hm)
+  have hLb : (L - r).Coprime L := (Nat.coprime_self_sub_left hrL).mpr hLr.symm
+  let b := Nat.chineseRemainder hLr (L - r) 1
+  have hbL : b.val.Coprime L := by
+    change b.val.gcd L = 1
+    rw [b.prop.1.gcd_eq]
+    exact hLb.gcd_eq_one
+  have hbr : b.val.Coprime r := by
+    change b.val.gcd r = 1
+    rw [b.prop.2.gcd_eq]
+    exact Nat.gcd_one_left r
+  have hL0 : 0 < L := Nat.mul_pos (by omega) hK0
+  letI : NeZero (L * r) := ⟨(Nat.mul_pos hL0 hr0).ne'⟩
+  have hunit : IsUnit (b.val : ZMod (L * r)) :=
+    (ZMod.isUnit_iff_coprime _ _).mpr (hbL.mul_right hbr)
+  obtain ⟨p, hlarge, hp, hbp⟩ := Nat.forall_exists_prime_gt_and_eq_mod hunit (max N r)
+  have hpm := (ZMod.natCast_eq_natCast_iff p b.val (L * r)).mp hbp
+  have hpL : p ≡ L - r [MOD L] :=
+    (hpm.of_dvd (Nat.dvd_mul_right L r)).trans b.prop.1
+  have hpr : p ≡ 1 [MOD r] :=
+    (hpm.of_dvd (Nat.dvd_mul_left r L)).trans b.prop.2
+  have hpL' : p + r ≡ L [MOD L] := by
+    have he : L - r + r = L := by omega
+    simpa only [he] using hpL.add_right r
+  have hpc : p ≡ c [MOD M] := by
+    have hM' : M ∣ L := Nat.dvd_mul_right M K
+    have he : L ≡ c + r [MOD M] := by
+      rw [hcr]
+      exact hM'.modEq_zero_nat.trans (dvd_refl M).zero_modEq_nat
+    exact ((hpL'.of_dvd hM').trans he).add_right_cancel' r
+  have hdiv : K ∣ p + r := by
+    have hL' : L ∣ p + r := Nat.modEq_zero_iff_dvd.mp
+      (hpL'.trans (dvd_refl L).modEq_zero_nat)
+    exact (Nat.dvd_mul_left K M).trans hL'
+  obtain ⟨v, hv⟩ := hdiv
+  let a := K / 4
+  have hak : 4 * a = K := by dsimp [a]; omega
+  have ha0 : 0 < a := by omega
+  let x := a * v
+  have hx : 4 * x = p + r := by dsimp [x]; rw [← mul_assoc, hak, hv]
+  have hx0 : 0 < x := by omega
+  have hsv : p + v + r = 3 * r * v := by
+    calc
+      _ = (p + r) + v := by ring
+      _ = (K + 1) * v := by rw [hv]; ring
+      _ = _ := by rw [hK]
+  have hrv : r ∣ p + v :=
+    (Nat.dvd_add_iff_left (dvd_refl r)).mpr ⟨3 * v, by rw [hsv]; ring⟩
+  have hv1 : r ∣ 1 + v := ((hpr.add_right v).dvd_iff (dvd_refl r)).mp hrv
+  have hplain : r ∣ x + a := by
+    have he : x + a = a * (1 + v) := by dsimp [x]; ring
+    rw [he]
+    exact Dvd.dvd.mul_left hv1 a
+  have hweighted : r ∣ 4 * a + 1 := ⟨3, by rw [hak, hK, Nat.mul_comm]⟩
+  have hd : a ∣ x ^ 2 :=
+    (Nat.dvd_mul_right a v).trans ⟨x, by rw [pow_two]⟩
+  have hp4 : p % 4 = 1 := calc
+    p % 4 = c % 4 := hpc.of_dvd h4
+    _ = 1 := hc4
+  have hrp : r < p := (le_max_right N r).trans_lt hlarge
+  have hes := (ES_iff_short_offset_branches hp hp4).mpr
+    ⟨r, x, a, hr0, hrp, hx, ha0, hd, Or.inl hplain⟩
+  exact ⟨p, r, x, a, hp, (le_max_left N r).trans_lt hlarge, hpc,
+    hr0, hrp, hx, ha0, hd, hplain, hweighted, hes⟩
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem remaining120120_reduced :
+    remaining120120.all
+      (fun c => decide (c < 120120 ∧ c % 4 = 1 ∧ c.Coprime 120120)) = true := by
+  rfl
+
+theorem remaining120120_has_arbitrarily_large_solutions {c : ℕ}
+    (hc : c ∈ remaining120120) (N : ℕ) :
+    ∃ p r x d : ℕ, p.Prime ∧ N < p ∧ p % 120120 = c ∧
+      0 < r ∧ r < p ∧ 4 * x = p + r ∧ 0 < d ∧ d ∣ x ^ 2 ∧
+      r ∣ x + d ∧ r ∣ 4 * d + 1 ∧ ES p := by
+  obtain ⟨hclt, hc4, hcM⟩ := of_decide_eq_true (List.all_eq_true.mp remaining120120_reduced c hc)
+  obtain ⟨p, r, x, d, hp, hN, hm, h⟩ :=
+    arbitrarily_large_primes_with_both_branches (by decide : 4 ∣ 120120) hclt hc4 hcM N
+  have hmod : p % 120120 = c := calc
+    p % 120120 = c % 120120 := hm
+    _ = c := Nat.mod_eq_of_lt hclt
+  exact ⟨p, r, x, d, hp, hN, hmod, h⟩
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3076,6 +3189,8 @@ theorem erdos_242_iff_rigid_remaining120120 :
 #print axioms erdos_242_iff_rigid_short_offset_branches
 #print axioms checked_residue_counts
 #print axioms erdos_242_iff_rigid_remaining120120
+#print axioms arbitrarily_large_primes_with_both_branches
+#print axioms remaining120120_has_arbitrarily_large_solutions
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
