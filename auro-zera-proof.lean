@@ -3234,6 +3234,64 @@ theorem no_simultaneous_witness_5569 :
     subst x
     exact no_weighted5569_offset87 hd hw
 
+/-- At a prime offset Euclid's lemma makes a single product test exact. -/
+theorem prime_offset_product_iff {r x d : ℕ} (hr : r.Prime) :
+    (r ∣ (x + d) * (4 * d + 1)) ↔ (r ∣ x + d ∨ r ∣ 4 * d + 1) :=
+  hr.dvd_mul
+
+/-- The same product test is exact at a prime-power offset if its prime
+does not divide `p-1`, so the two factors cannot split its valuation. -/
+theorem prime_power_offset_product_iff {p q k x d : ℕ}
+    (hq : q.Prime) (hk : 0 < k) (hp : 0 < p) (hn : ¬ q ∣ p - 1)
+    (hx : 4 * x = p + q ^ k) :
+    (q ^ k ∣ (x + d) * (4 * d + 1)) ↔ (q ^ k ∣ x + d ∨ q ^ k ∣ 4 * d + 1) := by
+  have hqk : q ∣ q ^ k := dvd_pow_self q hk.ne'
+  have he : 4 * (x + d) = (p - 1) + (4 * d + 1) + q ^ k := by
+    rw [Nat.mul_add, hx]
+    omega
+  constructor
+  · intro h
+    by_cases hqA : q ∣ x + d
+    · have hqB : ¬ q ∣ 4 * d + 1 := by
+        intro hb
+        have h4 := Dvd.dvd.mul_left hqA 4
+        rw [he] at h4
+        exact hn ((Nat.dvd_add_iff_left hb).mpr ((Nat.dvd_add_iff_left hqk).mpr h4))
+      exact Or.inl (((hq.coprime_iff_not_dvd.mpr hqB).pow_left k).dvd_of_dvd_mul_right h)
+    · exact Or.inr (((hq.coprime_iff_not_dvd.mpr hqA).pow_left k).dvd_of_dvd_mul_left h)
+  · rintro (h | h)
+    · exact Dvd.dvd.mul_right h _
+    · exact Dvd.dvd.mul_left h _
+
+/-- A short prime-power offset produces a solution with a single product test. -/
+theorem ES_of_short_prime_power_product {p q k x d : ℕ}
+    (hp : p.Prime) (hp4 : p % 4 = 1) (hq : q.Prime) (hk : 0 < k)
+    (hb : q ^ k < p) (hx : 4 * x = p + q ^ k)
+    (hd : 0 < d) (hsq : d ∣ x ^ 2)
+    (hn : k = 1 ∨ ¬ q ∣ p - 1)
+    (h : q ^ k ∣ (x + d) * (4 * d + 1)) : ES p := by
+  apply (ES_iff_short_offset_branches hp hp4).mpr
+  refine ⟨q ^ k, x, d, pow_pos hq.pos _, hb, hx, hd, hsq, ?_⟩
+  rcases hn with rfl | hn
+  · simpa only [pow_one] using (prime_offset_product_iff hq).mp (by simpa only [pow_one] using h)
+  · exact (prime_power_offset_product_iff hq hk hp.pos hn hx).mp h
+
+/-- A composite offset can divide the product even though neither branch
+admits any square divisor at that offset, even with `gcd(r,p-1)=1`. -/
+theorem product_false_positive_5569_offset55 :
+    (Nat.Coprime 55 (5569 - 1) ∧ 4 * 1406 = 5569 + 55) ∧
+      (∃ d : ℕ, 0 < d ∧ d ∣ 1406 ^ 2 ∧ 55 ∣ (1406 + d) * (4 * d + 1)) ∧
+      ¬ ∃ d : ℕ, d ∣ 1406 ^ 2 ∧ (55 ∣ 1406 + d ∨ 55 ∣ 4 * d + 1) := by
+  refine ⟨⟨by decide, by decide⟩, ⟨19, by decide, by decide, by decide⟩, ?_⟩
+  rintro ⟨d, hd, h⟩
+  change d ∣ 2 ^ 2 * (19 ^ 2 * 37 ^ 2) at hd
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨c, e, hc, he, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 19 by decide)).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow (show Nat.Prime 37 by decide)).mp he
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at h
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -3276,6 +3334,9 @@ theorem no_simultaneous_witness_5569 :
 #print axioms remaining120120_has_arbitrarily_large_solutions
 #print axioms simultaneous_offset_iff
 #print axioms no_simultaneous_witness_5569
+#print axioms prime_power_offset_product_iff
+#print axioms ES_of_short_prime_power_product
+#print axioms product_false_positive_5569_offset55
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
