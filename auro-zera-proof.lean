@@ -51,11 +51,13 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.NormNum.Prime
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.NumberTheory.SumTwoSquares
 import Mathlib.Data.Nat.GCD.Basic
+import Mathlib.Data.Nat.ModEq
 import Mathlib.Data.Rat.Defs
 
 namespace ErdosStraus
@@ -1466,12 +1468,84 @@ theorem ES_iff_singleFactor {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
     exact ⟨r, x, d, e, hr, hbound, hx, hd, hde, hfac.symm, hrd,
       hcop.dvd_of_dvd_mul_left hprod⟩
 
+/-- A factor of `x0^2` yields an entire progression at a fixed offset.
+Scaling `x0` by `1 + r*t` preserves both factor congruences. -/
+theorem ES_factor_progression {p0 r x0 d e0 : ℕ} (hp0 : 2 < p0) (hr : 0 < r)
+    (hrbound : r ≤ 2 * p0) (hx0 : 4 * x0 = p0 + r) (hd : 0 < d) (he0 : 0 < e0)
+    (hfac : d * e0 = x0 ^ 2) (hdvd : r ∣ p0 * x0 + d)
+    (hevd : r ∣ p0 * x0 + p0 ^ 2 * e0) (t : ℕ) :
+    ES (p0 + 4 * x0 * r * t) := by
+  let p := p0 + 4 * x0 * r * t
+  let k := 1 + r * t
+  let x := x0 * k
+  let e := p ^ 2 * k ^ 2 * e0
+  have hpge : p0 ≤ p := Nat.le_add_right _ _
+  have hp : 2 < p := hp0.trans_le hpge
+  have hx : 4 * x = p + r := by
+    dsimp [x, p, k]
+    linear_combination hx0
+  have hpmod : p ≡ p0 [MOD r] := by
+    have hz : (4 * x0 * r * t) ≡ 0 [MOD r] :=
+      (show r ∣ 4 * x0 * r * t from ⟨4 * x0 * t, by ring⟩).modEq_zero_nat
+    simpa [p] using hz.add_left p0
+  have hkmod : k ≡ 1 [MOD r] := by
+    simpa [k] using (Nat.dvd_mul_right r t).modEq_zero_nat.add_left 1
+  have hxmod : x ≡ x0 [MOD r] := by
+    simpa [x] using hkmod.mul_left x0
+  have hemod : e ≡ p0 ^ 2 * e0 [MOD r] := by
+    simpa [e] using ((hpmod.pow 2).mul (hkmod.pow 2)).mul_right e0
+  have hNmod := hpmod.mul hxmod
+  have hdvd' := ((hNmod.add_right d).dvd_iff (dvd_refl r)).mpr hdvd
+  have hevd' := ((hNmod.add hemod).dvd_iff (dvd_refl r)).mpr hevd
+  have hfac' : d * e = (p * x) ^ 2 := by
+    calc
+      d * e = (p ^ 2 * k ^ 2) * (d * e0) := by dsimp [e]; ring
+      _ = (p * x) ^ 2 := by rw [hfac]; dsimp [x]; ring
+  have he : 0 < e := by
+    have hpos : 0 < p := by omega
+    have hkpos : 0 < k := by dsimp [k]; omega
+    dsimp [e]
+    positivity
+  have hb : r ≤ 2 * p := by omega
+  apply (ES_iff_boundedFactors hp).mpr
+  rcases le_total d e with hde | hed
+  · exact ⟨r, x, d, e, hr, hb, hx, hd, hde, hfac', hdvd', hevd'⟩
+  · exact ⟨r, x, e, d, hr, hb, hx, he, hed, by rwa [mul_comm e d], hevd', hdvd'⟩
+
+/-- A fixed offset of 11 works on this progression inside the `1 mod 840` class. -/
+theorem ES_factor_residue_one_progression (t : ℕ) :
+    (20161 + 15532440 * t) % 840 = 1 ∧ ES (20161 + 15532440 * t) := by
+  refine ⟨by omega, ?_⟩
+  have h := ES_factor_progression (p0 := 20161) (r := 11) (x0 := 5043)
+    (d := 620289) (e0 := 41) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (70 * t)
+  convert h using 2
+  ring
+
+/-- At the base point the ED1 single-divisor test fails at the same offset, even
+though the squared-factor test succeeds. This does not exclude other offsets. -/
+theorem not_ED1_20161_offset11 :
+    ¬ ∃ d : ℕ, d ∣ 20161 * ((20161 + 11) / 4) ∧ 11 ∣ d + 1 := by
+  rintro ⟨d, hdiv, h11⟩
+  have hp : Nat.Prime 20161 := by norm_num
+  have h3 : Nat.Prime 3 := by norm_num
+  have h41 : Nat.Prime 41 := by norm_num
+  change d ∣ 20161 ^ 1 * (3 ^ 1 * 41 ^ 2) at hdiv
+  obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hdiv
+  obtain ⟨c, f, hc, hf, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow hp).mp ha
+  obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow h3).mp hc
+  obtain ⟨k, hk, rfl⟩ := (Nat.dvd_prime_pow h41).mp hf
+  interval_cases i <;> interval_cases j <;> interval_cases k <;> norm_num at h11
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
 #print axioms erdos_242_iff_rigid
 #print axioms erdos_242_iff_rigid_boundedFactors
 #print axioms ES_iff_singleFactor
+#print axioms ES_factor_residue_one_progression
+#print axioms not_ED1_20161_offset11
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
