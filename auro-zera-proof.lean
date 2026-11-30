@@ -636,7 +636,6 @@ theorem ES_of_two_family (p e : ℕ) (hp : 0 < p) (h4 : p % 4 = 1) (he : 0 < e)
   ES_of_u_k_family p 2 e hp h4 (by norm_num) he he_dvd
     (by simpa using hres) hm (by simpa using hcond)
 
-set_option linter.style.haveILetI false
 
 /-- Brahmagupta–Fibonacci composition + Fermat's two-square theorem:
     a positive natural all of whose prime factors are ≡ 1 (mod 4) is a sum
@@ -795,26 +794,23 @@ theorem ES_hard_residues_or_rigid {p : ℕ} (hp : Nat.Prime p)
   -- Family 1 (all α): a divisor of p + 4α that is ≡ −1 (mod 4α)
   by_cases hshift : ∀ α q : ℕ, 0 < α → q ∣ (p + 4 * α) → q % (4 * α) ≠ 4 * α - 1
   case neg =>
-    push Not at hshift
+    push_neg at hshift
     obtain ⟨α, q, hα, hq, hres⟩ := hshift
     exact Or.inl (ES_of_shift_divisor p α q hp.pos hα hq hres)
-  case pos => ?_
   -- Family 2 (all r ≡ 3 mod 4): a divisor d of p·x with r ∣ d + 1
   by_cases hed1 : ∀ r d : ℕ, r % 4 = 3 → d ∣ p * ((p + r) / 4) → ¬ r ∣ (d + 1)
   case neg =>
-    push Not at hed1
+    push_neg at hed1
     obtain ⟨r, d, hr3, hd, hrd⟩ := hed1
     exact Or.inl (ES_of_ed1_divisor p r d hp.pos h4 hr3 hd hrd)
-  case pos => ?_
   -- Family 3 (all k ≥ 1): the exact-pair hierarchy u = k, v = e
   by_cases huk : ∀ k e : ℕ, 0 < k → 0 < e → e ∣ (p + k) →
       e % 4 = (3 + 4 - k % 4) % 4 → ((p + k) / e) % 4 = 3 →
       (e * (((p + k) / e) + 1)) % (4 * k) ≠ 0
   case neg =>
-    push Not at huk
+    push_neg at huk
     obtain ⟨k, e, hk, he, hdvd, hres, hm, hcond⟩ := huk
     exact Or.inl (ES_of_u_k_family p k e hp.pos h4 hk he hdvd hres hm hcond)
-  case pos => ?_
   -- Every level of all three infinite families fails: p is rigid by definition.
   exact Or.inr ⟨hp, hsp, h, hshift, hed1, huk⟩
 
@@ -1040,28 +1036,12 @@ theorem ES_of_not_rigid (p : ℕ) (hp : Nat.Prime p) (h : ¬ RigidPrime p) : ES 
 -- §11 Scaling
 -- ════════════════════════════════════════════════════════════
 
-theorem ES_scale {a : ℕ} (ha : ES a) (ha_pos : 0 < a) {b : ℕ} (hb : 0 < b) :
+theorem ES_scale {a : ℕ} (ha : ES a) (_ha_pos : 0 < a) {b : ℕ} (hb : 0 < b) :
     ES (a * b) := by
   obtain ⟨x, y, z, hx, hy, hz, heq⟩ := ha
   refine ⟨b * x, b * y, b * z, by positivity, by positivity, by positivity, ?_⟩
-  have ha_ne : (a : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr ha_pos.ne'
-  have hb_ne : (b : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr hb.ne'
-  have hx_ne : (x : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr hx.ne'
-  have hy_ne : (y : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr hy.ne'
-  have hz_ne : (z : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr hz.ne'
-  have heq' : (4 : ℚ) / a = 1 / x + 1 / y + 1 / z := heq
-  push_cast; field_simp; field_simp at heq'
-  nlinarith [mul_pos (show (0:ℚ) < x by exact_mod_cast hx)
-                     (show (0:ℚ) < y by exact_mod_cast hy),
-             mul_pos (show (0:ℚ) < y by exact_mod_cast hy)
-                     (show (0:ℚ) < z by exact_mod_cast hz),
-             mul_pos (show (0:ℚ) < x by exact_mod_cast hx)
-                     (show (0:ℚ) < z by exact_mod_cast hz),
-             mul_pos (mul_pos (show (0:ℚ) < x by exact_mod_cast hx)
-                              (show (0:ℚ) < y by exact_mod_cast hy))
-                     (show (0:ℚ) < z by exact_mod_cast hz),
-             mul_pos (show (0:ℚ) < b by exact_mod_cast hb)
-                     (show (0:ℚ) < a by exact_mod_cast ha_pos)]
+  simpa only [Nat.cast_mul, mul_comm (b : ℚ), ← div_div, add_div]
+    using congrArg (fun q : ℚ => q / b) heq
 
 -- ════════════════════════════════════════════════════════════
 -- §12 Main Theorem
@@ -1208,5 +1188,119 @@ theorem exceptional_factors_rigid (n : ℕ) (hn : 1 < n) (h : ¬ ES n) :
 def RigidPrimesDensityZero : Prop :=
   ∀ ε : ℚ, 0 < ε → ∃ X₀ : ℕ, ∀ X : ℕ, X₀ ≤ X →
     (({p : ℕ | p < X ∧ RigidPrime p}.ncard : ℚ) / X) < ε
+
+private theorem split_unit (d : ℕ) (hd : 1 < d) :
+    d + 1 < d * (d + 1) ∧
+      (1 : ℚ) / d = 1 / ((d + 1 : ℕ) : ℚ) + 1 / ((d * (d + 1) : ℕ) : ℚ) := by
+  refine ⟨?_, ?_⟩
+  · simpa using Nat.mul_lt_mul_of_pos_right hd (show 0 < d + 1 by omega)
+  · have hdq : (0 : ℚ) < d := by exact_mod_cast (show 0 < d by omega)
+    push_cast
+    field_simp
+
+private theorem ordered_of_two {n a b : ℕ} (ha : 0 < a) (hab : a < b)
+    (h : (4 : ℚ) / n = 1 / a + 1 / b) :
+    ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z := by
+  obtain ⟨hlt, heq⟩ := split_unit b (by omega)
+  refine ⟨a, b + 1, b * (b + 1), by omega, by omega, hlt, ?_⟩
+  rw [h, heq, ← add_assoc]
+
+private theorem ordered_of_repeat {n a b : ℕ} (hn : n % 2 = 1)
+    (ha : 0 < a) (hb : 0 < b)
+    (h : (4 : ℚ) / n = 1 / a + 1 / b + 1 / b) :
+    ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z := by
+  have hnq : (0 : ℚ) < n := by exact_mod_cast (show 0 < n by omega)
+  have haq : (0 : ℚ) < a := by exact_mod_cast ha
+  have hbq : (0 : ℚ) < b := by exact_mod_cast hb
+  have hcleared : (4 : ℚ) * a * b = (n : ℚ) * (b + 2 * a) := by
+    have h' : (4 : ℚ) / n = 1 / a + 2 / b := by rw [h]; ring
+    field_simp at h'
+    nlinarith only [h']
+  have he : 4 * a * b = n * (b + 2 * a) := by exact_mod_cast hcleared
+  have hp := congrArg (fun t : ℕ => t % 2) he
+  simp [Nat.mul_mod, Nat.add_mod, hn] at hp
+  obtain ⟨d, rfl⟩ : ∃ d : ℕ, b = 2 * d := ⟨b / 2, by omega⟩
+  have hd : 0 < d := by omega
+  have hdq : (0 : ℚ) < d := by exact_mod_cast hd
+  have htwo : (4 : ℚ) / n = 1 / a + 1 / d := by
+    calc
+      (4 : ℚ) / n = 1 / a + (1 / ((2 * d : ℕ) : ℚ) + 1 / ((2 * d : ℕ) : ℚ)) := by
+        simpa only [add_assoc] using h
+      _ = 1 / a + 1 / d := by push_cast; field_simp; ring
+  have hne : a ≠ d := by
+    intro had
+    subst a
+    have heq : (n : ℚ) = 2 * d := by
+      field_simp at htwo
+      linarith
+    have heqNat : n = 2 * d := by exact_mod_cast heq
+    omega
+  rcases lt_or_gt_of_ne hne with hlt | hlt
+  · exact ordered_of_two ha hlt htwo
+  · exact ordered_of_two hd hlt (by simpa only [add_comm] using htwo)
+
+/-- The ordered, distinct-denominator conclusion used by `erdos_242`. -/
+theorem ES_ordered {n : ℕ} (hn : 2 < n) (hes : ES n) :
+    ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z := by
+  by_cases hodd : n % 2 = 1
+  · obtain ⟨a, b, c, ha, hb, hc, h⟩ := hes
+    by_cases hab : a = b
+    · subst b
+      exact ordered_of_repeat hodd hc ha (by linarith only [h])
+    by_cases hac : a = c
+    · subst c
+      exact ordered_of_repeat hodd hb ha (by linarith only [h])
+    by_cases hbc : b = c
+    · subst c
+      exact ordered_of_repeat hodd ha hb h
+    rcases lt_or_gt_of_ne hab with ab | ab <;>
+      rcases lt_or_gt_of_ne hac with ac | ac <;>
+      rcases lt_or_gt_of_ne hbc with bc | bc
+    · exact ⟨a, b, c, ha, ab, bc, h⟩
+    · exact ⟨a, c, b, ha, ac, bc, by linarith only [h]⟩
+    · omega
+    · exact ⟨c, a, b, hc, ac, ab, by linarith only [h]⟩
+    · exact ⟨b, a, c, hb, ab, ac, by linarith only [h]⟩
+    · omega
+    · exact ⟨b, c, a, hb, bc, ac, by linarith only [h]⟩
+    · exact ⟨c, b, a, hc, bc, ab, by linarith only [h]⟩
+  · obtain ⟨d, rfl⟩ : ∃ d : ℕ, n = 2 * d := ⟨n / 2, by omega⟩
+    have hd : 1 < d := by omega
+    have hdq : (0 : ℚ) < d := by exact_mod_cast (show 0 < d by omega)
+    obtain ⟨hlt, hsplit⟩ := split_unit d hd
+    refine ⟨d, d + 1, d * (d + 1), by omega, by omega, hlt, ?_⟩
+    calc
+      (4 : ℚ) / ((2 * d : ℕ) : ℚ) = 1 / d + 1 / d := by push_cast; field_simp; ring
+      _ = 1 / d + 1 / ((d + 1 : ℕ) : ℚ) + 1 / ((d * (d + 1) : ℕ) : ℚ) := by
+        conv_lhs => arg 2; rw [hsplit]
+        rw [add_assoc]
+
+theorem erdos_242_of_rigid (hrigid : ∀ p : ℕ, RigidPrime p → ES p)
+    (n : ℕ) (hn : 2 < n) :
+    ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z :=
+  ES_ordered hn (ES_all_iff_rigid.mpr hrigid n (by omega))
+
+/-- The exact `erdos_242` statement is equivalent to solving every rigid prime. -/
+theorem erdos_242_iff_rigid :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → ES p) := by
+  refine ⟨?_, erdos_242_of_rigid⟩
+  intro hall p hp
+  have hge := hp.1.two_le
+  have hgt : 2 < p := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  obtain ⟨x, y, z, hx, hxy, hyz, heq⟩ := hall p hgt
+  exact ⟨x, y, z, hx, by omega, by omega, heq⟩
+
+#print axioms ES_all_iff_rigid
+#print axioms ES_ordered
+#print axioms erdos_242_of_rigid
+#print axioms erdos_242_iff_rigid
+#print axioms ErdosStraus_conjecture
+#print axioms ErdosStraus_conjecture'
 
 end ErdosStraus
