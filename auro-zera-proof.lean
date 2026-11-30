@@ -57,6 +57,7 @@ import Mathlib.Tactic.LinearCombination
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.NumberTheory.SumTwoSquares
 import Mathlib.NumberTheory.PrimesCongruentOne
+import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
 import Mathlib.Data.Nat.GCD.Basic
 import Mathlib.Data.Nat.ModEq
 import Mathlib.Data.Rat.Defs
@@ -2477,6 +2478,160 @@ theorem erdos_242_iff_rigid_template :
   exact ⟨fun h p hp => (ES_iff_factor_template hp.1 (h4 p hp)).mp (h p hp),
     fun h p hp => (ES_iff_factor_template hp.1 (h4 p hp)).mpr (h p hp)⟩
 
+/-- Move the cofactor's Jacobi symbol across the offset. For even cofactors,
+`r = 7 (mod 8)` makes the factor of 2 neutral. -/
+theorem jacobi_cofactor_transport {p r x a : ℕ} (hp : p % 8 = 1)
+    (hr : r % 4 = 3) (hx : 4 * x = p + r) (ha : 0 < a) (hd : a ∣ x) :
+    jacobiSym (a : ℤ) r = jacobiSym (p : ℤ) a := by
+  have hro : Odd r := Nat.odd_iff.mpr (by omega)
+  revert ha hd
+  induction a using Nat.strong_induction_on with
+  | h a ih =>
+    intro ha hd
+    by_cases hao : a % 2 = 1
+    · obtain ⟨k, hk⟩ := hd
+      have hmod : (r : ℤ) ≡ -(p : ℤ) [ZMOD (a : ℤ)] := by
+        apply Int.modEq_iff_dvd.mpr
+        refine ⟨-(4 * (k : ℤ)), ?_⟩
+        have hx' : 4 * (x : ℤ) = (p : ℤ) + r := by exact_mod_cast hx
+        have hk' : (x : ℤ) = (a : ℤ) * k := by exact_mod_cast hk
+        linear_combination hx' - 4 * hk'
+      have hj := jacobiSym.mod_left' hmod
+      rw [jacobiSym.neg _ (Nat.odd_iff.mpr hao), ZMod.χ₄_nat_eq_if_mod_four, hao] at hj
+      rcases Nat.odd_mod_four_iff.mp hao with h1 | h3
+      · rw [jacobiSym.quadratic_reciprocity_one_mod_four h1 hro]
+        simpa [h1] using hj
+      · rw [jacobiSym.quadratic_reciprocity_three_mod_four h3 hr]
+        rw [if_neg (by decide : (1 : ℕ) ≠ 0), if_neg (by omega : a % 4 ≠ 1)] at hj
+        linarith only [hj]
+    · let b := a / 2
+      have hab : a = 2 * b := by dsimp [b]; omega
+      have hb : 0 < b := by omega
+      have hba : b ∣ a := ⟨2, by rw [hab, mul_comm]⟩
+      have h2x : 2 ∣ x := (show 2 ∣ a from ⟨b, hab⟩).trans hd
+      have hr8 : r % 8 = 7 := by
+        obtain ⟨j, hj⟩ := h2x
+        omega
+      have hp2 : jacobiSym (p : ℤ) 2 = 1 := by
+        have hm : (p : ℤ) % 2 = 1 % 2 := by omega
+        exact (jacobiSym.mod_left' hm).trans (jacobiSym.one_left 2)
+      have h22 : jacobiSym 2 r = 1 := by
+        rw [jacobiSym.at_two hro, ZMod.χ₈_nat_eq_if_mod_eight, hr8]
+        have hm : r % 2 = 1 := by omega
+        simp [hm]
+      have hc := ih b (by omega) hb (hba.trans hd)
+      rw [hab, Nat.cast_mul, jacobiSym.mul_left, jacobiSym.mul_right' _ (by decide) hb.ne',
+        show ((2 : ℕ) : ℤ) = 2 by rfl, h22, hp2, one_mul, one_mul]
+      exact hc
+
+private theorem square_symbol_one {s n r : ℕ} (hs : n = s ^ 2) (hc : n.Coprime r) :
+    jacobiSym (n : ℤ) r = 1 := by
+  have hsn : s ∣ n := ⟨s, by rw [hs, pow_two]⟩
+  have hsr : s.Coprime r := hc.of_dvd_left hsn
+  have hgr : (s : ℤ).gcd (r : ℤ) = 1 := by
+    rw [Int.gcd_natCast_natCast]
+    exact hsr.gcd_eq_one
+  rw [hs, Nat.cast_pow]
+  exact jacobiSym.sq_one' hgr
+
+/-- A square cannot admit a primitive pair with a coprime first denominator.
+This is an obstruction to a construction, not to ES for composite inputs. -/
+theorem odd_square_no_primitive_pair {s n r x a u v : ℕ}
+    (hs : n = s ^ 2) (hn : n % 8 = 1) (hr : r % 4 = 3)
+    (hx : 4 * x = n + r) (hfor : x = a * u * v)
+    (ha : 0 < a) (hc : r.Coprime n) (hcx : r.Coprime x) :
+    ¬ (r ∣ u + v ∨ r ∣ n * u + v) := by
+  have hro : Odd r := Nat.odd_iff.mpr (by omega)
+  have hjN := square_symbol_one hs hc.symm
+  have hax : a ∣ x := ⟨u * v, by rw [hfor]; ring⟩
+  have hca : n.Coprime a := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqn hqa
+    have hqx := hqa.trans hax
+    have hqr : q ∣ r := (Nat.dvd_add_iff_right hqn).mpr (hx ▸ Dvd.dvd.mul_left hqx 4)
+    exact (hq.coprime_iff_not_dvd.mp (hc.of_dvd_left hqr)) hqn
+  have hjA := (jacobi_cofactor_transport hn hr hx ha hax).trans (square_symbol_one hs hca)
+  have hr2 : r % 2 = 1 := by omega
+  have h2r : (2 : ℕ).Coprime r :=
+    Nat.prime_two.coprime_iff_not_dvd.mpr (fun h => by
+      have hz := Nat.dvd_iff_mod_eq_zero.mp h
+      omega)
+  have hj4 : jacobiSym 4 r = 1 := square_symbol_one (s := 2) (by rfl) (h2r.pow_left 2)
+  have hjX : jacobiSym (x : ℤ) r = 1 := by
+    have hrmod : (4 * (x : ℤ)) ≡ (n : ℤ) [ZMOD (r : ℤ)] := by
+      have hx' : 4 * (x : ℤ) = (n : ℤ) + r := by exact_mod_cast hx
+      rw [hx']; exact Int.add_modEq_right
+    have hj := (jacobiSym.mod_left' hrmod).trans hjN
+    rwa [jacobiSym.mul_left, hj4, one_mul] at hj
+  have hux : u ∣ x := ⟨a * v, by rw [hfor]; ring⟩
+  have hju : jacobiSym (u : ℤ) r ^ 2 = 1 := by
+    apply jacobiSym.sq_one
+    rw [Int.gcd_natCast_natCast]
+    exact (hcx.of_dvd_right hux).symm.gcd_eq_one
+  have hprod : jacobiSym (u : ℤ) r * jacobiSym (v : ℤ) r = 1 := by
+    rw [hfor, Nat.cast_mul, Nat.cast_mul, jacobiSym.mul_left, jacobiSym.mul_left, hjA, one_mul] at hjX
+    exact hjX
+  have hneg {w : ℕ} (hd : r ∣ w + v) :
+      jacobiSym (v : ℤ) r = -jacobiSym (w : ℤ) r := by
+    obtain ⟨k, hk⟩ := hd
+    have hm : (v : ℤ) ≡ -(w : ℤ) [ZMOD (r : ℤ)] := by
+      apply Int.modEq_iff_dvd.mpr
+      have hk' : (w : ℤ) + v = (r : ℤ) * k := by exact_mod_cast hk
+      exact ⟨-(k : ℤ), by linear_combination -hk'⟩
+    rw [jacobiSym.mod_left' hm, jacobiSym.neg _ hro,
+      ZMod.χ₄_nat_eq_if_mod_four, hr2, hr]
+    simp
+  intro h
+  rcases h with h | h
+  · rw [hneg h] at hprod
+    nlinarith only [hprod, hju]
+  · have hv := hneg h
+    rw [Nat.cast_mul, jacobiSym.mul_left, hjN, one_mul] at hv
+    rw [hv] at hprod
+    nlinarith only [hprod, hju]
+
+/-- No coprime-offset primitive witness exists for an odd square. The
+coprimality with `x` follows from `4*x = n+r`, and a square is `1 mod 8`. -/
+theorem odd_square_coprime_offset_obstruction {s r x a u v : ℕ}
+    (hs : Odd s) (hr : r % 4 = 3) (hx : 4 * x = s ^ 2 + r)
+    (hfor : x = a * u * v) (ha : 0 < a) (hc : r.Coprime (s ^ 2)) :
+    ¬ (r ∣ u + v ∨ r ∣ s ^ 2 * u + v) := by
+  have hs2 : s % 2 = 1 := Nat.odd_iff.mp hs
+  have hmod : s ^ 2 % 8 = 1 := by
+    rw [pow_two, Nat.mul_mod]
+    have hm := Nat.mod_lt s (show 0 < 8 by decide)
+    have he : (s % 8) % 2 = 1 := by omega
+    generalize s % 8 = b at hm he ⊢
+    interval_cases b <;> omega
+  have hcx : r.Coprime x := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqr hqx
+    have hqn : q ∣ s ^ 2 := (Nat.dvd_add_iff_left hqr).mpr (hx ▸ Dvd.dvd.mul_left hqx 4)
+    exact (hq.coprime_iff_not_dvd.mp (hc.of_dvd_left hqr)) hqn
+  exact odd_square_no_primitive_pair rfl hmod hr hx hfor ha hc hcx
+
+/-- Every `1 mod M` class contains arbitrarily large squares at which the
+coprime-offset primitive construction fails. -/
+theorem square_obstructions_in_one_mod (M N : ℕ) (hM : 0 < M) :
+    ∃ n : ℕ, N < n ∧ n ≡ 1 [MOD M] ∧
+      ¬ ∃ r x a u v : ℕ, r % 4 = 3 ∧ 4 * x = n + r ∧ x = a * u * v ∧
+        0 < a ∧ r.Coprime n ∧ (r ∣ u + v ∨ r ∣ n * u + v) := by
+  let s := 2 * M * (N + 1) + 1
+  have hsm : s ≡ 1 [MOD M] := by
+    have hd : M ∣ 2 * M * (N + 1) := ⟨2 * (N + 1), by ring⟩
+    simpa [s] using hd.modEq_zero_nat.add_right 1
+  have hso : Odd s := ⟨M * (N + 1), by dsimp [s]; ring⟩
+  have hNs : N < s := by
+    have hh := Nat.mul_le_mul_right (N + 1) (show 1 ≤ 2 * M by omega)
+    rw [one_mul] at hh
+    dsimp [s]; omega
+  have hss : s ≤ s ^ 2 := by
+    have h := Nat.mul_le_mul_left s (show 1 ≤ s by omega)
+    simpa [pow_two] using h
+  refine ⟨s ^ 2, hNs.trans_le hss, by simpa using hsm.pow 2, ?_⟩
+  rintro ⟨r, x, a, u, v, hr, hx, hfor, ha, hc, hw⟩
+  exact odd_square_coprime_offset_obstruction hso hr hx hfor ha hc hw
+
 #print axioms ES_all_iff_rigid
 #print axioms ES_ordered
 #print axioms erdos_242_of_rigid
@@ -2502,6 +2657,10 @@ theorem erdos_242_iff_rigid_template :
 #print axioms weighted_template_prime_dvd
 #print axioms hard_primes_evade_bounded_templates
 #print axioms erdos_242_iff_rigid_template
+#print axioms jacobi_cofactor_transport
+#print axioms odd_square_no_primitive_pair
+#print axioms odd_square_coprime_offset_obstruction
+#print axioms square_obstructions_in_one_mod
 #print axioms ErdosStraus_conjecture
 #print axioms ErdosStraus_conjecture'
 
