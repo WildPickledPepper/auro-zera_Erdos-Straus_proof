@@ -4224,14 +4224,27 @@ private theorem offset_rule_dvd {p m c s : ℕ} (hm : m ∣ 120120)
   rw [← Nat.mod_add_mod, hp]
   exact Nat.mod_eq_zero_of_dvd hc
 
+private theorem es_of_weighted_offset_pair {p r u v : ℕ} (hp : 0 < p)
+    (hr : 0 < r) (hu : 0 < u) (hv : 0 < v)
+    (h : 4 * u * v ∣ p + r) (hsum : r ∣ p * u + v) : ES p := by
+  obtain ⟨a, ha⟩ := h
+  have hx : 4 * (a * u * v) = p + r := by
+    rw [ha]
+    ring
+  have hux : u ∣ a * u * v := ⟨a * v, by ring⟩
+  have hvx : v ∣ a * u * v := dvd_mul_left v (a * u)
+  exact es_divisor_pair p r (a * u * v) (p * u) v hp hr hx (Nat.mul_pos hp hu) hv
+    (Nat.mul_dvd_mul (dvd_refl p) hux) (Dvd.dvd.mul_left hvx p) hsum
+
 private def extraOffsetMatches (c : ℕ) : Bool :=
   (c % 572 == 509) || ((c % 1716 == 1237) || ((c % 5720 == 2961) ||
-    ((c % 572 == 457) || ((c % 4004 == 3929) || (c % 12012 == 11785)))))
+    ((c % 572 == 457) || ((c % 4004 == 3929) || ((c % 12012 == 11785) ||
+      ((c % 4004 == 2349) || ((c % 12012 == 9601) || (c % 24024 == 5737))))))))
 
 private theorem es_of_extraOffsetMatches {p : ℕ} (hp : 0 < p)
     (h : extraOffsetMatches (p % 120120) = true) : ES p := by
   simp only [extraOffsetMatches, Bool.or_eq_true, beq_iff_eq] at h
-  rcases h with h | h | h | h | h | h
+  rcases h with h | h | h | h | h | h | h | h | h
   · apply es_of_moving_divisor (a := 13) (u := 1) (r := 11) hp (by decide) (by decide) (by decide)
     simpa [Nat.add_assoc] using (offset_rule_dvd (m := 572) (s := 63) (by decide) h (by decide))
   · apply es_of_moving_divisor (a := 13) (u := 3) (r := 11) hp (by decide) (by decide) (by decide)
@@ -4244,14 +4257,36 @@ private theorem es_of_extraOffsetMatches {p : ℕ} (hp : 0 < p)
       (by decide) (by decide) (offset_rule_dvd (m := 4004) (s := 75) (by decide) h (by decide))
   · apply es_of_moving_divisor (a := 21) (u := 1) (r := 143) hp (by decide) (by decide) (by decide)
     simpa [Nat.add_assoc] using (offset_rule_dvd (m := 12012) (s := 227) (by decide) h (by decide))
+  · rw [Nat.mod_mod_of_dvd _ (by decide : 4004 ∣ 120120)] at h
+    let k := p / 4004
+    have hk : p = 4004 * k + 2349 := by dsimp [k]; omega
+    -- The offset varies with the quotient, while the two divisors stay fixed.
+    apply es_of_weighted_offset_pair (r := 196 * k + 115) (u := 7) (v := 2) hp
+      (by omega) (by decide) (by decide)
+    · exact ⟨75 * k + 44, by omega⟩
+    · exact ⟨143, by omega⟩
+  · rw [Nat.mod_mod_of_dvd _ (by decide : 12012 ∣ 120120)] at h
+    let k := p / 12012
+    have hk : p = 12012 * k + 9601 := by dsimp [k]; omega
+    apply es_of_weighted_offset_pair (r := 143) (u := 7) (v := 3) hp
+      (by decide) (by decide) (by decide)
+    · exact ⟨143 * k + 116, by omega⟩
+    · exact ⟨588 * k + 470, by omega⟩
+  · rw [Nat.mod_mod_of_dvd _ (by decide : 24024 ∣ 120120)] at h
+    let k := p / 24024
+    have hk : p = 24024 * k + 5737 := by dsimp [k]; omega
+    apply es_of_weighted_offset_pair (r := 143) (u := 42) (v := 1) hp
+      (by decide) (by decide) (by decide)
+    · exact ⟨143 * k + 35, by omega⟩
+    · exact ⟨7056 * k + 1685, by omega⟩
 
-/-- The refined sieve with fixed-offset rules allowing one divisor to vary. -/
+/-- The refined sieve with fixed- and moving-offset rules. -/
 def remaining120120Offset : List ℕ :=
   remaining120120Refined.filter fun c => !(extraOffsetMatches c)
 
 set_option maxRecDepth 12000 in
 set_option maxHeartbeats 0 in
-theorem remaining120120Offset_count : remaining120120Offset.length = 195 := by rfl
+theorem remaining120120Offset_count : remaining120120Offset.length = 192 := by rfl
 
 theorem es_or_remaining120120Offset {p : ℕ} (hp : 0 < p)
     (hm : p % 120120 ∈ remaining120120Refined) :
@@ -4260,7 +4295,7 @@ theorem es_or_remaining120120Offset {p : ℕ} (hp : 0 < p)
   · exact Or.inl (es_of_extraOffsetMatches hp h)
   · exact Or.inr (List.mem_filter.mpr ⟨hm, by simp [h]⟩)
 
-/-- The ordered conjecture is equivalent to coverage of the remaining 195 classes. -/
+/-- The ordered conjecture is equivalent to coverage of the remaining 192 classes. -/
 theorem erdos_242_iff_rigid_remaining_offset_after_block :
     (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
       (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
