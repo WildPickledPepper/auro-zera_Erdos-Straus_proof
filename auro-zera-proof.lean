@@ -4182,6 +4182,97 @@ theorem erdos_242_iff_rigid_remaining_refined_after_block :
       rcases hp.2.2.1 with h1 | h1 | h1 | h1 | h1 | h1 <;> omega
     exact (es_or_remaining120120Refined hp.1 hp4 hm).elim id (fun hm' => h p hp hm' hge)
 
+private theorem es_of_moving_divisor {p a u r : ℕ}
+    (hp : 0 < p) (ha : 0 < a) (hu : 0 < u) (hr : 0 < r)
+    (h : (4 * a * u) * r ∣ p + r + (4 * a * u) * u) : ES p := by
+  have hb : 0 < 4 * a * u := by positivity
+  have hd : 4 * a * u ∣ p + r :=
+    (Nat.dvd_add_iff_left (dvd_mul_right (4 * a * u) u)).mpr
+      ((dvd_mul_right (4 * a * u) r).trans h)
+  obtain ⟨v, hv⟩ := hd
+  have hv0 : 0 < v := by
+    by_contra! hz
+    have hz' : v = 0 := by omega
+    simp [hz'] at hv
+    omega
+  have hsum : r ∣ v + u := by
+    apply Nat.dvd_of_mul_dvd_mul_left hb
+    rwa [Nat.mul_add, ← hv]
+  have hux : u ∣ a * u * v := ⟨a * v, by ring⟩
+  have hvx : v ∣ a * u * v := dvd_mul_left v (a * u)
+  have hx : 4 * (a * u * v) = p + r := by
+    rw [hv]
+    ring
+  exact es_divisor_pair p r (a * u * v) u v hp hr hx hu hv0
+    (Dvd.dvd.mul_left hux p) (Dvd.dvd.mul_left hvx p) (by simpa [add_comm] using hsum)
+
+private theorem es_of_constant_pair {p r u v : ℕ}
+    (hp : 0 < p) (hr : 0 < r) (hu : 0 < u) (hv : 0 < v)
+    (hsum : r ∣ u + v) (h : 4 * u * v ∣ p + r) : ES p := by
+  obtain ⟨k, hk⟩ := h
+  have hux : u ∣ k * u * v := ⟨k * v, by ring⟩
+  have hvx : v ∣ k * u * v := dvd_mul_left v (k * u)
+  apply es_divisor_pair p r (k * u * v) u v hp hr _ hu hv
+    (Dvd.dvd.mul_left hux p) (Dvd.dvd.mul_left hvx p) hsum
+  rw [hk]
+  ring
+
+private theorem offset_rule_dvd {p m c s : ℕ} (hm : m ∣ 120120)
+    (hp : (p % 120120) % m = c) (hc : m ∣ c + s) : m ∣ p + s := by
+  rw [Nat.mod_mod_of_dvd _ hm] at hp
+  apply Nat.dvd_of_mod_eq_zero
+  rw [← Nat.mod_add_mod, hp]
+  exact Nat.mod_eq_zero_of_dvd hc
+
+private def extraOffsetMatches (c : ℕ) : Bool :=
+  (c % 572 == 509) || ((c % 1716 == 1237) || ((c % 5720 == 2961) ||
+    ((c % 572 == 457) || ((c % 4004 == 3929) || (c % 12012 == 11785)))))
+
+private theorem es_of_extraOffsetMatches {p : ℕ} (hp : 0 < p)
+    (h : extraOffsetMatches (p % 120120) = true) : ES p := by
+  simp only [extraOffsetMatches, Bool.or_eq_true, beq_iff_eq] at h
+  rcases h with h | h | h | h | h | h
+  · apply es_of_moving_divisor (a := 13) (u := 1) (r := 11) hp (by decide) (by decide) (by decide)
+    simpa [Nat.add_assoc] using (offset_rule_dvd (m := 572) (s := 63) (by decide) h (by decide))
+  · apply es_of_moving_divisor (a := 13) (u := 3) (r := 11) hp (by decide) (by decide) (by decide)
+    simpa [Nat.add_assoc] using (offset_rule_dvd (m := 1716) (s := 479) (by decide) h (by decide))
+  · apply es_of_moving_divisor (a := 1) (u := 26) (r := 55) hp (by decide) (by decide) (by decide)
+    simpa [Nat.add_assoc] using (offset_rule_dvd (m := 5720) (s := 2759) (by decide) h (by decide))
+  · apply es_of_moving_divisor (a := 1) (u := 13) (r := 11) hp (by decide) (by decide) (by decide)
+    simpa [Nat.add_assoc] using (offset_rule_dvd (m := 572) (s := 687) (by decide) h (by decide))
+  · exact es_of_constant_pair (r := 75) (u := 7) (v := 143) hp (by decide) (by decide)
+      (by decide) (by decide) (offset_rule_dvd (m := 4004) (s := 75) (by decide) h (by decide))
+  · apply es_of_moving_divisor (a := 21) (u := 1) (r := 143) hp (by decide) (by decide) (by decide)
+    simpa [Nat.add_assoc] using (offset_rule_dvd (m := 12012) (s := 227) (by decide) h (by decide))
+
+/-- The refined sieve with fixed-offset rules allowing one divisor to vary. -/
+def remaining120120Offset : List ℕ :=
+  remaining120120Refined.filter fun c => !(extraOffsetMatches c)
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+theorem remaining120120Offset_count : remaining120120Offset.length = 195 := by rfl
+
+theorem es_or_remaining120120Offset {p : ℕ} (hp : 0 < p)
+    (hm : p % 120120 ∈ remaining120120Refined) :
+    ES p ∨ p % 120120 ∈ remaining120120Offset := by
+  by_cases h : extraOffsetMatches (p % 120120) = true
+  · exact Or.inl (es_of_extraOffsetMatches hp h)
+  · exact Or.inr (List.mem_filter.mpr ⟨hm, by simp [h]⟩)
+
+/-- The ordered conjecture is equivalent to coverage of the remaining 195 classes. -/
+theorem erdos_242_iff_rigid_remaining_offset_after_block :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 120120 ∈ remaining120120Offset →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_refined_after_block]
+  constructor
+  · intro h p hp hm hge
+    exact h p hp (List.mem_filter.mp hm).1 hge
+  · intro h p hp hm hge
+    exact (es_or_remaining120120Offset hp.1.pos hm).elim id (fun hm' => h p hp hm' hge)
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -4884,6 +4975,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms remaining120120Refined_count
 #print axioms es_or_remaining120120Refined
 #print axioms erdos_242_iff_rigid_remaining_refined_after_block
+#print axioms remaining120120Offset_count
+#print axioms es_or_remaining120120Offset
+#print axioms erdos_242_iff_rigid_remaining_offset_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
