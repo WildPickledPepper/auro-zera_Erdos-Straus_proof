@@ -4308,6 +4308,77 @@ theorem erdos_242_iff_rigid_remaining_offset_after_block :
   · intro h p hp hm hge
     exact (es_or_remaining120120Offset hp.1.pos hm).elim id (fun hm' => h p hp hm' hge)
 
+/-- At offset 11, the powers of 3 dividing 9 have ratios covering all five
+square unit residues, so a nonsquare residue of p supplies a weighted pair. -/
+theorem ES_of_offset11_power_pair {p : ℕ} (hp : 0 < p) (h36 : p % 36 = 25)
+    (h11 : p % 11 = 2 ∨ p % 11 = 6 ∨ p % 11 = 7 ∨ p % 11 = 8 ∨ p % 11 = 10) :
+    ES p := by
+  have h36d : 36 ∣ p + 11 := by omega
+  rcases h11 with h | h | h | h | h
+  · exact es_of_weighted_offset_pair (r := 11) (u := 1) (v := 9) hp
+      (by decide) (by decide) (by decide) (by simpa using h36d) (by omega)
+  · exact es_of_weighted_offset_pair (r := 11) (u := 9) (v := 1) hp
+      (by decide) (by decide) (by decide) (by simpa using h36d) (by omega)
+  · exact es_of_weighted_offset_pair (r := 11) (u := 3) (v := 1) hp
+      (by decide) (by decide) (by decide) (by omega) (by omega)
+  · exact es_of_weighted_offset_pair (r := 11) (u := 1) (v := 3) hp
+      (by decide) (by decide) (by decide) (by omega) (by omega)
+  · exact es_of_weighted_offset_pair (r := 11) (u := 1) (v := 1) hp
+      (by decide) (by decide) (by decide) (by omega) (by omega)
+
+private def offset11LiftMatches (c : ℕ) : Bool :=
+  (c % 36 == 25) && ((c % 11 == 2) || ((c % 11 == 6) ||
+    ((c % 11 == 7) || ((c % 11 == 8) || (c % 11 == 10)))))
+
+/-- Lift each candidate at modulus 120120 three ways and remove the new
+offset-11 classes. -/
+def remaining360360 : List ℕ :=
+  (liftResidues 120120 3 remaining120120Offset).filter fun c => !(offset11LiftMatches c)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem remaining360360_count : remaining360360.length = 566 := by rfl
+
+theorem es_or_remaining360360 {p : ℕ} (hp : 0 < p)
+    (hm : p % 120120 ∈ remaining120120Offset) :
+    ES p ∨ p % 360360 ∈ remaining360360 := by
+  by_cases h : offset11LiftMatches (p % 360360) = true
+  · simp only [offset11LiftMatches, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
+      Nat.mod_mod_of_dvd _ (by decide : 36 ∣ 360360),
+      Nat.mod_mod_of_dvd _ (by decide : 11 ∣ 360360)] at h
+    exact Or.inl (ES_of_offset11_power_pair hp h.1 h.2)
+  · right
+    have hl : p % 360360 ∈ liftResidues 120120 3 remaining120120Offset := by
+      apply mem_liftResidues (by decide)
+        (show p % 360360 < 120120 * 3 from Nat.mod_lt p (by decide))
+      rwa [Nat.mod_mod_of_dvd _ (by decide : 120120 ∣ 360360)]
+    exact List.mem_filter.mpr ⟨hl, by simp [h]⟩
+
+/-- The ordered conjecture with the additional factor-of-9 sieve applied. -/
+theorem erdos_242_iff_rigid_remaining360360_after_block :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360 →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_offset_after_block]
+  constructor
+  · intro h p hp hm hge
+    have hl := (List.mem_filter.mp hm).1
+    obtain ⟨c, hc, hj⟩ := List.mem_flatMap.mp hl
+    obtain ⟨j, _, he⟩ := List.mem_map.mp hj
+    have hcM : c < 120120 := by
+      have h₁ := (List.mem_filter.mp hc).1
+      have h₂ := (List.mem_filter.mp h₁).1
+      exact (of_decide_eq_true (List.all_eq_true.mp remaining120120_reduced c h₂)).1
+    have hcm : c = p % 120120 := calc
+      c = (c + 120120 * j) % 120120 := by
+        rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hcM]
+      _ = (p % 360360) % 120120 := congrArg (· % 120120) he
+      _ = p % 120120 := Nat.mod_mod_of_dvd _ (by decide)
+    exact h p hp (hcm ▸ hc) hge
+  · intro h p hp hm hge
+    exact (es_or_remaining360360 hp.1.pos hm).elim id (fun hm' => h p hp hm' hge)
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -5013,6 +5084,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms remaining120120Offset_count
 #print axioms es_or_remaining120120Offset
 #print axioms erdos_242_iff_rigid_remaining_offset_after_block
+#print axioms ES_of_offset11_power_pair
+#print axioms remaining360360_count
+#print axioms erdos_242_iff_rigid_remaining360360_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
