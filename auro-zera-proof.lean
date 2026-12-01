@@ -4143,6 +4143,45 @@ theorem erdos_242_iff_rigid_remaining_after_block_divisors :
     exact (ES_iff_short_offset_branches hp.1 hp4).mpr
       ⟨r, x, d, hr, hrp, hx, hd, hsq, hbr'⟩
 
+private def extraRules120120 : List ResidueRule :=
+  [.unweighted 1 5 39 34, .unweighted 5 1 39 31,
+   .unweighted 2 9 143 67, .unweighted 9 2 143 111,
+   .unweighted 1 6 143 137, .unweighted 3 4 143 94,
+   .unweighted 4 3 143 35, .unweighted 6 1 143 119]
+
+private theorem extraRules120120_checked :
+    extraRules120120.all (fun w => w.valid && decide (w.period ∣ 120120)) = true := by decide
+
+/-- Additional checked residue rules, keeping the original block certificate intact. -/
+def remaining120120Refined : List ℕ :=
+  remaining120120.filter fun c => !(extraRules120120.any (ResidueRule.matches c))
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+theorem remaining120120Refined_count : remaining120120Refined.length = 204 := by rfl
+
+theorem es_or_remaining120120Refined {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hm : p % 120120 ∈ remaining120120) :
+    ES p ∨ p % 120120 ∈ remaining120120Refined := by
+  by_cases h : extraRules120120.any (ResidueRule.matches (p % 120120)) = true
+  · exact Or.inl (es_of_checked_rule hp hp4 extraRules120120_checked h)
+  · exact Or.inr (List.mem_filter.mpr ⟨hm, by simp [h]⟩)
+
+/-- The original conjecture reduces to the 204 refined candidate classes. -/
+theorem erdos_242_iff_rigid_remaining_refined_after_block :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 120120 ∈ remaining120120Refined →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_after_block]
+  constructor
+  · intro h p hp hm hge
+    exact h p hp (List.mem_filter.mp hm).1 hge
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by
+      rcases hp.2.2.1 with h1 | h1 | h1 | h1 | h1 | h1 <;> omega
+    exact (es_or_remaining120120Refined hp.1 hp4 hm).elim id (fun hm' => h p hp hm' hge)
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -4842,6 +4881,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_lt_120120
 #print axioms erdos_242_iff_rigid_remaining_after_block
 #print axioms erdos_242_iff_rigid_remaining_after_block_divisors
+#print axioms remaining120120Refined_count
+#print axioms es_or_remaining120120Refined
+#print axioms erdos_242_iff_rigid_remaining_refined_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
