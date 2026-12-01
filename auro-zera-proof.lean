@@ -4474,15 +4474,50 @@ theorem es_of_merged_lift_classes {p : ℕ} (hp : 0 < p)
   · apply es_of_mod2288_1489 hp
     rw [← Nat.mod_mod_of_dvd p (by decide : 2288 ∣ 720720), he]
 
+private theorem es_of_four_lifts_88321 {p : ℕ} (hp : 0 < p)
+    (h : p % 360360 = 88321) : ES p := by
+  have hl : p % 1441440 % 360360 = p % 360360 :=
+    Nat.mod_mod_of_dvd p (by decide)
+  have hlt : p % 1441440 < 1441440 := Nat.mod_lt _ (by decide)
+  have he : p % 1441440 = 88321 ∨ p % 1441440 = 448681 ∨
+      p % 1441440 = 809041 ∨ p % 1441440 = 1169401 := by omega
+  rcases he with he | he | he | he
+  · have hr : p % 22176 = 21793 := by
+      rw [← Nat.mod_mod_of_dvd p (by decide : 22176 ∣ 1441440), he]
+    let k := p / 22176
+    have hk : p = 22176 * k + 21793 := by dsimp [k]; omega
+    apply es_of_weighted_offset_pair (r := 383) (u := 252) (v := k + 1) hp
+      (by decide) (by decide) (by omega)
+    · exact ⟨22, by omega⟩
+    · exact ⟨14591 * k + 14339, by omega⟩
+  · have hr : p % 1056 = 937 := by
+      rw [← Nat.mod_mod_of_dvd p (by decide : 1056 ∣ 1441440), he]
+    let k := p / 1056
+    have hk : p = 1056 * k + 937 := by dsimp [k]; omega
+    apply es_of_weighted_offset_pair (r := 119) (u := 8) (v := k + 1) hp
+      (by decide) (by decide) (by omega)
+    · exact ⟨33, by omega⟩
+    · exact ⟨71 * k + 63, by omega⟩
+  · have hr : p % 13728 = 12817 := by
+      rw [← Nat.mod_mod_of_dvd p (by decide : 13728 ∣ 1441440), he]
+    apply es_of_moving_divisor (a := 3) (u := 8) (r := 143) hp
+      (by decide) (by decide) (by decide)
+    exact ⟨p / 13728 + 1, by omega⟩
+  · have hr : p % 880 = 761 := by
+      rw [← Nat.mod_mod_of_dvd p (by decide : 880 ∣ 1441440), he]
+    apply es_of_moving_divisor (a := 1) (u := 4) (r := 55) hp
+      (by decide) (by decide) (by decide)
+    exact ⟨p / 880 + 1, by omega⟩
+
 /-- Additional classes removed without retaining the larger modulus. -/
 def remaining360360Merged : List ℕ :=
-  remaining360360Refined.filter fun c => (c != 90721) && (c != 210841)
+  remaining360360Refined.filter fun c => (c != 90721) && (c != 210841) && (c != 88321)
 
 set_option maxRecDepth 16000 in
 set_option maxHeartbeats 0 in
-theorem remaining360360Merged_count : remaining360360Merged.length = 551 := by rfl
+theorem remaining360360Merged_count : remaining360360Merged.length = 550 := by rfl
 
-/-- The ordered conjecture reduces to coverage of the 551 retained classes. -/
+/-- The ordered conjecture reduces to coverage of the 550 retained classes. -/
 theorem erdos_242_iff_rigid_remaining360360_merged_after_block :
     (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
       (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
@@ -4497,7 +4532,9 @@ theorem erdos_242_iff_rigid_remaining360360_merged_after_block :
     · exact es_of_merged_lift_classes hp.1.pos (Or.inl ha)
     · by_cases hb : p % 360360 = 210841
       · exact es_of_merged_lift_classes hp.1.pos (Or.inr hb)
-      · exact h p hp (List.mem_filter.mpr ⟨hm, by simp [ha, hb]⟩) hge
+      · by_cases hc : p % 360360 = 88321
+        · exact es_of_four_lifts_88321 hp.1.pos hc
+        · exact h p hp (List.mem_filter.mpr ⟨hm, by simp [ha, hb, hc]⟩) hge
 
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
