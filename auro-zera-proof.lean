@@ -4443,6 +4443,62 @@ theorem erdos_242_iff_rigid_remaining360360_refined_after_block :
       rcases hp.2.2.1 with h1 | h1 | h1 | h1 | h1 | h1 <;> omega
     exact (es_or_remaining360360Refined hp.1 hp4 hm).elim id (fun hm' => h p hp hm' hge)
 
+private theorem es_of_mod2288_1489 {p : ℕ} (hp : 0 < p) (h : p % 2288 = 1489) : ES p := by
+  let k := p / 2288
+  have hk : p = 2288 * k + 1489 := by dsimp [k]; omega
+  apply es_of_weighted_offset_pair (r := 484 * k + 315) (u := 11) (v := 1) hp
+    (by omega) (by decide) (by decide)
+  · exact ⟨63 * k + 41, by omega⟩
+  · exact ⟨52, by omega⟩
+
+private theorem es_of_mod624_553 {p : ℕ} (hp : 0 < p) (h : p % 624 = 553) : ES p := by
+  apply es_of_moving_divisor (a := 2) (u := 2) (r := 39) hp
+    (by decide) (by decide) (by decide)
+  exact ⟨p / 624 + 1, by omega⟩
+
+/-- The two rules cover complementary lifts of both base classes. -/
+theorem es_of_merged_lift_classes {p : ℕ} (hp : 0 < p)
+    (h : p % 360360 = 90721 ∨ p % 360360 = 210841) : ES p := by
+  have hl : p % 720720 % 360360 = p % 360360 :=
+    Nat.mod_mod_of_dvd p (by decide)
+  have hlt : p % 720720 < 720720 := Nat.mod_lt _ (by decide)
+  have he : p % 720720 = 90721 ∨ p % 720720 = 451081 ∨
+      p % 720720 = 210841 ∨ p % 720720 = 571201 := by omega
+  rcases he with he | he | he | he
+  · apply es_of_mod2288_1489 hp
+    rw [← Nat.mod_mod_of_dvd p (by decide : 2288 ∣ 720720), he]
+  · apply es_of_mod624_553 hp
+    rw [← Nat.mod_mod_of_dvd p (by decide : 624 ∣ 720720), he]
+  · apply es_of_mod624_553 hp
+    rw [← Nat.mod_mod_of_dvd p (by decide : 624 ∣ 720720), he]
+  · apply es_of_mod2288_1489 hp
+    rw [← Nat.mod_mod_of_dvd p (by decide : 2288 ∣ 720720), he]
+
+/-- Additional classes removed without retaining the larger modulus. -/
+def remaining360360Merged : List ℕ :=
+  remaining360360Refined.filter fun c => (c != 90721) && (c != 210841)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem remaining360360Merged_count : remaining360360Merged.length = 551 := by rfl
+
+/-- The ordered conjecture reduces to coverage of the 551 retained classes. -/
+theorem erdos_242_iff_rigid_remaining360360_merged_after_block :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360Merged →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining360360_refined_after_block]
+  constructor
+  · intro h p hp hm hge
+    exact h p hp (List.mem_filter.mp hm).1 hge
+  · intro h p hp hm hge
+    by_cases ha : p % 360360 = 90721
+    · exact es_of_merged_lift_classes hp.1.pos (Or.inl ha)
+    · by_cases hb : p % 360360 = 210841
+      · exact es_of_merged_lift_classes hp.1.pos (Or.inr hb)
+      · exact h p hp (List.mem_filter.mpr ⟨hm, by simp [ha, hb]⟩) hge
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -5153,6 +5209,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining360360_after_block
 #print axioms remaining360360Refined_count
 #print axioms erdos_242_iff_rigid_remaining360360_refined_after_block
+#print axioms es_of_merged_lift_classes
+#print axioms remaining360360Merged_count
+#print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
