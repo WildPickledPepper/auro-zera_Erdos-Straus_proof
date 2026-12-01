@@ -4536,6 +4536,108 @@ theorem erdos_242_iff_rigid_remaining360360_merged_after_block :
         · exact es_of_four_lifts_88321 hp.1.pos hc
         · exact h p hp (List.mem_filter.mpr ⟨hm, by simp [ha, hb, hc]⟩) hge
 
+/-- If a prime `a` satisfies `a ^ n ≡ 1 (mod r)`, the residues of divisors of `(a ^ k * b)^2`
+can be tested using only divisors of `b^2` and exponents below `n`, provided
+the power in the square reaches every exponent in that range. -/
+theorem square_divisor_orbit_iff {a r n k b w : ℕ} (ha : a.Prime) (hn : 0 < n)
+    (hperiod : a ^ n ≡ 1 [MOD r]) (hk : n ≤ 2 * k + 1) :
+    (∃ d : ℕ, 0 < d ∧ d ∣ (a ^ k * b) ^ 2 ∧ d ≡ w [MOD r]) ↔
+    (∃ j c : ℕ, j < n ∧ 0 < c ∧ c ∣ b ^ 2 ∧ a ^ j * c ≡ w [MOD r]) := by
+  have hshape : (a ^ k * b) ^ 2 = a ^ (2 * k) * b ^ 2 := by
+    rw [mul_pow, ← pow_mul, Nat.mul_comm k 2]
+  constructor
+  · rintro ⟨d, hd, hdiv, hw⟩
+    rw [hshape] at hdiv
+    obtain ⟨s, c, hs, hc, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hdiv
+    obtain ⟨i, _, rfl⟩ := (Nat.dvd_prime_pow ha).mp hs
+    have hpow : a ^ i ≡ a ^ (i % n) [MOD r] := by
+      calc
+        a ^ i = a ^ (i % n) * (a ^ n) ^ (i / n) := by
+          rw [← pow_mul, ← pow_add, Nat.mod_add_div]
+        _ ≡ a ^ (i % n) [MOD r] := by
+          simpa using (hperiod.pow (i / n)).mul_left (a ^ (i % n))
+    have hcpos : 0 < c := Nat.pos_of_ne_zero fun h => by simp [h] at hd
+    exact ⟨i % n, c, Nat.mod_lt _ hn, hcpos, hc, (hpow.mul_right c).symm.trans hw⟩
+  · rintro ⟨j, c, hj, hc, hdiv, hw⟩
+    refine ⟨a ^ j * c, Nat.mul_pos (pow_pos ha.pos _) hc, ?_, hw⟩
+    rw [hshape]
+    exact Nat.mul_dvd_mul (pow_dvd_pow a (by omega)) hdiv
+
+private theorem mersenne_period {n : ℕ} : 2 ^ n ≡ 1 [MOD 2 ^ n - 1] := by
+  apply Nat.modEq_sub
+  have h : 0 < (2 : ℕ) ^ n := by positivity
+  omega
+
+/-- At a Mersenne offset the two square-divisor tests reduce exactly to an
+orbit of the divisors of `b^2`. The offset need not be prime. -/
+theorem mersenne_offset_branches_iff {n k b : ℕ} (hn : 0 < n) (hk : n ≤ 2 * k + 1) :
+    let r := 2 ^ n - 1
+    let x := 2 ^ k * b
+    (∃ d : ℕ, 0 < d ∧ d ∣ x ^ 2 ∧ (r ∣ x + d ∨ r ∣ 4 * d + 1)) ↔
+    (∃ j c : ℕ, j < n ∧ 0 < c ∧ c ∣ b ^ 2 ∧
+      (r ∣ x + 2 ^ j * c ∨ r ∣ 4 * (2 ^ j * c) + 1)) := by
+  dsimp only
+  constructor
+  · rintro ⟨d, hd, hdiv, hbr⟩
+    obtain ⟨j, c, hj, hc, hcb, he⟩ :=
+      (square_divisor_orbit_iff Nat.prime_two hn mersenne_period hk).mp
+        ⟨d, hd, hdiv, Nat.ModEq.refl d⟩
+    refine ⟨j, c, hj, hc, hcb, ?_⟩
+    rcases hbr with hu | hw
+    · exact Or.inl (Nat.modEq_zero_iff_dvd.mp ((he.add_left _).trans hu.modEq_zero_nat))
+    · exact Or.inr (Nat.modEq_zero_iff_dvd.mp
+        (((he.mul_left 4).add_right 1).trans hw.modEq_zero_nat))
+  · rintro ⟨j, c, hj, hc, hcb, hbr⟩
+    refine ⟨2 ^ j * c, by positivity, ?_, hbr⟩
+    rw [mul_pow, ← pow_mul, Nat.mul_comm k 2]
+    exact Nat.mul_dvd_mul (pow_dvd_pow 2 (by omega)) hcb
+
+/-- An adaptive construction: take `n` from a power of two dividing `p - 1`.
+Each such `n ≥ 3` builds the offset and a cofactor to which the orbit test applies. -/
+theorem ES_of_mersenne_offset {p n m : ℕ} (hp : p.Prime) (hn : 3 ≤ n)
+    (hpform : p = 2 ^ n * m + 1) (hm : 0 < m)
+    (h : ∃ j c : ℕ, j < n ∧ 0 < c ∧ c ∣ (m + 1) ^ 2 ∧
+      ((2 ^ n - 1) ∣ 2 ^ (n - 2) * (m + 1) + 2 ^ j * c ∨
+       (2 ^ n - 1) ∣ 4 * (2 ^ j * c) + 1)) : ES p := by
+  have hpow : 2 ^ n = 4 * 2 ^ (n - 2) := by
+    calc
+      2 ^ n = 2 ^ (n - 2 + 2) := by congr 1 <;> omega
+      _ = 4 * 2 ^ (n - 2) := by rw [pow_add]; ring
+  have hmod : p % 4 = 1 := by
+    rw [hpform, hpow, mul_assoc]
+    omega
+  have hr : 0 < 2 ^ n - 1 := by
+    have := Nat.pow_le_pow_right (by decide : 0 < 2) (show 2 ≤ n by omega)
+    omega
+  have hrp : 2 ^ n - 1 < p := by
+    have hle : 2 ^ n ≤ 2 ^ n * m := by
+      simpa using Nat.mul_le_mul_left (2 ^ n) (show 1 ≤ m by omega)
+    omega
+  have hx : 4 * (2 ^ (n - 2) * (m + 1)) = p + (2 ^ n - 1) := by
+    calc
+      4 * (2 ^ (n - 2) * (m + 1)) = (4 * 2 ^ (n - 2)) * (m + 1) := by rw [mul_assoc]
+      _ = p + (2 ^ n - 1) := by rw [← hpow, mul_add, mul_one, hpform]; omega
+  obtain ⟨d, hd, hdiv, hbr⟩ :=
+    (mersenne_offset_branches_iff (n := n) (k := n - 2) (b := m + 1)
+      (by omega) (by omega)).mpr h
+  exact (ES_iff_short_offset_branches hp hmod).mpr ⟨_, _, d, hr, hrp, hx, hd, hdiv, hbr⟩
+
+theorem ES_5174401_via_mersenne_offset : ES 5174401 := by
+  apply ES_of_mersenne_offset (n := 7) (m := 40425)
+    (by norm_num) (by decide) (by decide) (by decide)
+  exact ⟨5, 8381, by decide, by decide, by decide, Or.inr (by decide)⟩
+
+/-- The offset picked by the exact two-adic valuation of `131041 - 1` misses
+both branches: its associated `x` is a pure power of two. -/
+theorem mersenne_offset31_misses_131041 :
+    ¬ (∃ d : ℕ, 0 < d ∧ d ∣ 32768 ^ 2 ∧ (31 ∣ 32768 + d ∨ 31 ∣ 4 * d + 1)) := by
+  intro h
+  obtain ⟨j, c, hj, _, hc, hbr⟩ :=
+    (mersenne_offset_branches_iff (n := 5) (k := 15) (b := 1) (by decide) (by decide)).mp h
+  have hcone : c = 1 := Nat.dvd_one.mp (by simpa using hc)
+  subst c
+  interval_cases j <;> norm_num at hbr
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -5248,6 +5350,11 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining360360_refined_after_block
 #print axioms es_of_merged_lift_classes
 #print axioms remaining360360Merged_count
+#print axioms square_divisor_orbit_iff
+#print axioms mersenne_offset_branches_iff
+#print axioms ES_of_mersenne_offset
+#print axioms ES_5174401_via_mersenne_offset
+#print axioms mersenne_offset31_misses_131041
 #print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
