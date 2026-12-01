@@ -4379,6 +4379,70 @@ theorem erdos_242_iff_rigid_remaining360360_after_block :
   · intro h p hp hm hge
     exact (es_or_remaining360360 hp.1.pos hm).elim id (fun hm' => h p hp hm' hge)
 
+private def extraRules360360 : List ResidueRule :=
+  [.unweighted 1 5 99 94, .weighted 13 9 383 85,
+   .unweighted 2 7 1287 640, .unweighted 7 2 1287 919]
+
+private theorem extraRules360360_checked :
+    extraRules360360.all (fun w => w.valid && decide (w.period ∣ 360360)) = true := by decide
+
+private def offset63LiftMatches (c : ℕ) : Bool :=
+  (c % 6552 == 2641) || ((c % 6552 == 6385) || (c % 6552 == 4825))
+
+private theorem es_of_offset63LiftMatches {p : ℕ} (hp : 0 < p)
+    (h : offset63LiftMatches (p % 360360) = true) : ES p := by
+  simp only [offset63LiftMatches, Bool.or_eq_true, beq_iff_eq,
+    Nat.mod_mod_of_dvd _ (by decide : 6552 ∣ 360360)] at h
+  let k := p / 6552
+  rcases h with h | h | h
+  · have hk : p = 6552 * k + 2641 := by dsimp [k]; omega
+    apply es_of_weighted_offset_pair (r := 63) (u := 13) (v := 2) hp
+      (by decide) (by decide) (by decide)
+    · exact ⟨63 * k + 26, by omega⟩
+    · exact ⟨1352 * k + 545, by omega⟩
+  · have hk : p = 6552 * k + 6385 := by dsimp [k]; omega
+    apply es_of_moving_divisor (a := 26) (u := 1) (r := 63) hp
+      (by decide) (by decide) (by decide)
+    exact ⟨k + 1, by omega⟩
+  · have hk : p = 6552 * k + 4825 := by dsimp [k]; omega
+    apply es_of_weighted_offset_pair (r := 63) (u := 1) (v := 26) hp
+      (by decide) (by decide) (by decide)
+    · exact ⟨63 * k + 47, by omega⟩
+    · exact ⟨104 * k + 77, by omega⟩
+
+/-- Additional rules at the same modulus, leaving the original lift intact. -/
+def remaining360360Refined : List ℕ :=
+  remaining360360.filter fun c =>
+    !((extraRules360360.any (ResidueRule.matches c)) || offset63LiftMatches c)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem remaining360360Refined_count : remaining360360Refined.length = 553 := by rfl
+
+theorem es_or_remaining360360Refined {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hm : p % 360360 ∈ remaining360360) :
+    ES p ∨ p % 360360 ∈ remaining360360Refined := by
+  by_cases h : extraRules360360.any (ResidueRule.matches (p % 360360)) = true
+  · exact Or.inl (es_of_checked_rule hp hp4 extraRules360360_checked h)
+  · by_cases h' : offset63LiftMatches (p % 360360) = true
+    · exact Or.inl (es_of_offset63LiftMatches hp.pos h')
+    · exact Or.inr (List.mem_filter.mpr ⟨hm, by simp [h, h']⟩)
+
+/-- The ordered conjecture reduces to coverage of the 553 refined classes. -/
+theorem erdos_242_iff_rigid_remaining360360_refined_after_block :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360Refined →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining360360_after_block]
+  constructor
+  · intro h p hp hm hge
+    exact h p hp (List.mem_filter.mp hm).1 hge
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by
+      rcases hp.2.2.1 with h1 | h1 | h1 | h1 | h1 | h1 <;> omega
+    exact (es_or_remaining360360Refined hp.1 hp4 hm).elim id (fun hm' => h p hp hm' hge)
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -5087,6 +5151,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_of_offset11_power_pair
 #print axioms remaining360360_count
 #print axioms erdos_242_iff_rigid_remaining360360_after_block
+#print axioms remaining360360Refined_count
+#print axioms erdos_242_iff_rigid_remaining360360_refined_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
