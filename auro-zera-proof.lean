@@ -4535,6 +4535,74 @@ theorem rigid_weighted_short_iff_perturbation {p : ℕ} (hp : RigidPrime p) :
     exact ⟨r, x, d, hr, hrp, hx, hd0, ⟨w, hf⟩,
       (weighted_perturbation_match hx hf (hc hr hrp hx ⟨d, hwd⟩)).mpr hnorm⟩
 
+/-- For a fixed perturbation `a*v^2` the squarefree coefficient and the
+positive square factor are unique. -/
+theorem squarefree_coefficient_pair_unique {a b v w : ℕ} (ha : 0 < a) (hb : 0 < b)
+    (hv : 0 < v) (hw : 0 < w) (hsa : Squarefree a) (hsb : Squarefree b)
+    (he : a * v ^ 2 = b * w ^ 2) : a = b ∧ v = w := by
+  have hfac := congrArg Nat.factorization he
+  rw [Nat.factorization_mul ha.ne' (pow_ne_zero _ hv.ne'),
+    Nat.factorization_mul hb.ne' (pow_ne_zero _ hw.ne'),
+    Nat.factorization_pow, Nat.factorization_pow] at hfac
+  have hab : a = b := by
+    apply Nat.factorization_inj ha.ne' hb.ne'
+    ext q
+    have hq := congrArg (fun f : ℕ →₀ ℕ => f q) hfac
+    simp only [Finsupp.add_apply, Finsupp.smul_apply, nsmul_eq_mul] at hq
+    have ha1 := hsa.natFactorization_le_one q
+    have hb1 := hsb.natFactorization_le_one q
+    omega
+  exact ⟨hab, Nat.pow_left_injective (by decide : 2 ≠ 0)
+    (Nat.eq_of_mul_eq_mul_left hb (by simpa only [hab] using he))⟩
+
+/-- The perturbation is unchanged by absorbing the square part of `a`
+into `v`; the divisibility modulus can only decrease. -/
+theorem weighted_quadratic_squarefree_normalization {p a v r : ℕ}
+    (ha : 0 < a) (hv : 1 < v) (hq : r ∣ p ^ 2 + 4 * a * v ^ 2)
+    (hm : 4 * a * v ∣ p + r) :
+    ∃ b w : ℕ, 0 < b ∧ Squarefree b ∧ 1 < w ∧ b * w ^ 2 = a * v ^ 2 ∧
+      r ∣ p ^ 2 + 4 * b * w ^ 2 ∧ 4 * b * w ∣ p + r := by
+  obtain ⟨b, k, hb, hk, he, hsf⟩ := Nat.sq_mul_squarefree_of_pos ha
+  let w := k * v
+  have hw : 1 < w := by
+    have hle : v ≤ w := by
+      simpa only [one_mul, w] using Nat.mul_le_mul_right v (show 1 ≤ k from hk)
+    exact hv.trans_le hle
+  have hsame : b * w ^ 2 = a * v ^ 2 := by rw [← he]; dsimp [w]; ring
+  have hnorm : p ^ 2 + 4 * b * w ^ 2 = p ^ 2 + 4 * a * v ^ 2 := by
+    simp only [mul_assoc, hsame]
+  have hdiv : 4 * b * w ∣ 4 * a * v := ⟨k, by rw [← he]; dsimp [w]; ring⟩
+  exact ⟨b, w, hb, hsf, hw, hsame, hnorm.symm ▸ hq, hdiv.trans hm⟩
+
+/-- The squarefree quadratic chart retains the nonresidue prime and
+the sharper size bound supplied by its coefficient. -/
+def CanonicalWeightedQuadraticWitness (p : ℕ) : Prop :=
+  ∃ a v r q : ℕ, 0 < a ∧ Squarefree a ∧ 1 < v ∧ 0 < r ∧ r < p ∧
+    r ∣ p ^ 2 + 4 * a * v ^ 2 ∧ 4 * a * v ∣ p + r ∧ a * (4 * a * v ^ 2) < p ^ 2 ∧
+    q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1
+
+theorem weighted_quadratic_iff_canonical {p : ℕ} (hp : p.Prime) (hp8 : p % 8 = 1) :
+    WeightedQuadraticWitness p ↔ CanonicalWeightedQuadraticWitness p := by
+  constructor
+  · rintro ⟨a, v, r, ha, hv, hr, hrp, hq, hm⟩
+    obtain ⟨b, w, hb, hsf, hw, _, hn, hd⟩ :=
+      weighted_quadratic_squarefree_normalization ha hv hq hm
+    obtain ⟨q, hqp, hqb, hqc, _⟩ :=
+      weighted_quadratic_nonresidue_bound hp hp8 hb (by omega) hr hrp hn hd
+    have hle : 2 * (2 * b * w) ≤ p + r := by
+      rw [show 2 * (2 * b * w) = 4 * b * w by ring]
+      exact Nat.le_of_dvd (by omega) hd
+    have hlt : 2 * b * w < p := by omega
+    have hbound : b * (4 * b * w ^ 2) < p ^ 2 := by
+      calc
+        _ = (2 * b * w) ^ 2 := by ring
+        _ < _ := by
+          rw [pow_two, pow_two]
+          exact Nat.mul_lt_mul_of_lt_of_le hlt hlt.le hp.pos
+    exact ⟨b, w, r, q, hb, hsf, hw, hr, hrp, hn, hd, hbound, hqp, hqb, hqc⟩
+  · rintro ⟨a, v, r, q, ha, _, hv, hr, hrp, hq, hm, _, _⟩
+    exact ⟨a, v, r, ha, hv, hr, hrp, hq, hm⟩
+
 /-- A weighted short-offset witness on the rigid branch must have a
 composite odd part in its first denominator. -/
 theorem rigid_weighted_composite_odd_part {p r x d : ℕ} (hp : RigidPrime p)
@@ -7726,6 +7794,35 @@ theorem erdos_242_iff_rigid_remaining_restricted_unit_side :
   · intro h p hp hm hge he hu
     exact h p hp hm hge he (fun hw => hu ((hunit hp he).mpr hw))
 
+/-- The same post-sieve obligation in canonical quadratic coordinates. -/
+theorem erdos_242_iff_rigid_remaining_canonical_quadratic :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        CanonicalWeightedQuadraticWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_restricted_unit_side]
+  have hp8 {p : ℕ} (hp : RigidPrime p) : p % 8 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  constructor
+  · intro h p hp hm hge he hu
+    have hp4 : p % 4 = 1 := by have := hp8 hp; omega
+    have hed : ¬ ED2Witness p := fun e => he ((ed2_iff_small_side hp.1 hp4).mp e)
+    have hES := ES_of_properWeightedModulator hp.1 hp4
+      (properWeightedModulator_of_shortSide (h p hp hm hge he hu))
+    exact (weighted_quadratic_iff_canonical hp.1 (hp8 hp)).mp
+      ((rigid_weighted_short_iff_quadratic hp).mp
+        ((ES_iff_weighted_short_offset_of_not_ED2 hp.1 hp4 hed).mp hES))
+  · intro h p hp hm hge he hu
+    have hp4 : p % 4 = 1 := by have := hp8 hp; omega
+    have hed : ¬ ED2Witness p := fun e => he ((ed2_iff_small_side hp.1 hp4).mp e)
+    have hUO : ¬ WeightedUOne p :=
+      fun e => hu ((weightedUOne_iff_restricted_of_not_ED2 hp.1 hp4 hed).mp e)
+    have hw := (weighted_quadratic_iff_canonical hp.1 (hp8 hp)).mpr (h p hp hm hge he hu)
+    exact shortSideWeightedModulator_of_rigid_ES hp hed hUO
+      ((ES_iff_weighted_short_offset_of_not_ED2 hp.1 hp4 hed).mpr
+        ((rigid_weighted_short_iff_quadratic hp).mpr hw))
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -7890,6 +7987,10 @@ theorem erdos_242_of_small_side_cover
 #print axioms weightedUOne_cofactor_excluded
 #print axioms weightedUOne_iff_restricted_of_not_ED2
 #print axioms erdos_242_iff_rigid_remaining_restricted_unit_side
+#print axioms squarefree_coefficient_pair_unique
+#print axioms weighted_quadratic_squarefree_normalization
+#print axioms weighted_quadratic_iff_canonical
+#print axioms erdos_242_iff_rigid_remaining_canonical_quadratic
 #print axioms ResidueRule.weighted_inverse_valid
 #print axioms ResidueRule.unweighted_inverse_valid
 #print axioms ResidueRule.character_of_matches
