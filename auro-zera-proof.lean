@@ -4428,6 +4428,192 @@ theorem erdos_242_iff_rigid_remaining120120 :
   have hh : p % 840 ∈ hard840 := by simpa [hard840] using hhard
   exact (es_or_remaining120120 hp.1 hp13 hh).elim id (h p hp)
 
+/-- In this interval, no sum of two divisors of `x` is a multiple of `r`. -/
+private theorem no_unweighted_between_offset_ratios {r x : ℕ}
+    (hlo : 4 * x < 3 * r) (hhi : 2 * r < 3 * x) :
+    ¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e ∣ x ∧ f ∣ x ∧ r ∣ e + f := by
+  have hx : 0 < x := by omega
+  have hr : 0 < r := by omega
+  have hxr : x < r := by omega
+  have hproper {d : ℕ} (hd : d ∣ x) (hlt : d < x) : 2 * d ≤ x := by
+    obtain ⟨t, ht⟩ := hd
+    have ht2 : 2 ≤ t := by
+      apply Classical.byContradiction
+      intro h
+      have ht01 : t = 0 ∨ t = 1 := by omega
+      rcases ht01 with h0 | h1
+      · simp [h0] at ht
+        omega
+      · simp [h1] at ht
+        omega
+    rw [ht]
+    simpa [mul_comm] using Nat.mul_le_mul_left d ht2
+  have hfull {d : ℕ} (hd : d ∣ x) (hd0 : 0 < d) (h : r ∣ x + d) : False := by
+    have hle := Nat.le_of_dvd hx hd
+    obtain ⟨t, ht⟩ := h
+    have ht1 : t = 1 := by
+      by_cases hzero : t = 0
+      · simp [hzero] at ht
+        omega
+      · apply Classical.byContradiction
+        intro hn
+        have hh := Nat.mul_le_mul_left r (show 2 ≤ t by omega)
+        omega
+    simp [ht1] at ht
+    obtain ⟨k, hk⟩ := hd
+    have hlo' : 2 * d < x := by omega
+    have hhi' : x < 3 * d := by omega
+    by_cases hk3 : 3 ≤ k
+    · have hh := Nat.mul_le_mul_left d hk3
+      omega
+    · have hh := Nat.mul_le_mul_left d (show k ≤ 2 by omega)
+      omega
+  rintro ⟨e, f, he0, hf0, he, hf, hsum⟩
+  by_cases heq : e = x
+  · exact hfull hf hf0 (heq ▸ hsum)
+  by_cases hfq : f = x
+  · exact hfull he he0 (by simpa [hfq, add_comm] using hsum)
+  have h1 := hproper he (lt_of_le_of_ne (Nat.le_of_dvd hx he) heq)
+  have h2 := hproper hf (lt_of_le_of_ne (Nat.le_of_dvd hx hf) hfq)
+  have h3 := Nat.le_of_dvd (by omega : 0 < e + f) hsum
+  omega
+
+/-- The parameters `(K+1,K,2*K-1)` give a weighted witness at a moving
+offset. The interval for this offset excludes every unweighted pair there. -/
+private theorem moving_weighted_only_of_parameters {K p a : ℕ} (hK : 12 ≤ K)
+    (hp : 5 * K < p) (h : 3 * p + 1 = 4 * a * (K + 1) * (2 * K - 1)) :
+    ∃ r x : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      (2 * K - 1) * r = p * (K + 1) + K ∧
+      (K + 1) ∣ x ∧ K ∣ x ∧ r ∣ p * (K + 1) + K ∧
+      ¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e ∣ x ∧ f ∣ x ∧ r ∣ e + f := by
+  let t := 2 * K - 1
+  let x := a * (K + 1) * K
+  have ht0 : 0 < t := by dsimp [t]; omega
+  have ht : t + (K + 1) = 3 * K := by dsimp [t]; omega
+  have hx' : (4 * x) * t = p * t + (p * (K + 1) + K) := by
+    calc
+      _ = (4 * a * (K + 1) * t) * K := by dsimp [x]; ring
+      _ = (3 * p + 1) * K := by rw [h]
+      _ = p * (3 * K) + K := by ring
+      _ = _ := by rw [← ht]; ring
+  have hxp : p < 4 * x := Nat.lt_of_mul_lt_mul_right (by
+    rw [hx']
+    have hpos : 0 < p * (K + 1) + K := by positivity
+    omega)
+  let r := 4 * x - p
+  have hr : 0 < r := by dsimp [r]; omega
+  have hx : 4 * x = p + r := by dsimp [r]; omega
+  have hre : t * r = p * (K + 1) + K := by
+    rw [hx, Nat.add_mul] at hx'
+    rw [mul_comm]
+    omega
+  have hrp : r < p := by
+    have hlt : p * (K + 1) + K < t * p := by
+      have ht' : K + 2 ≤ t := by dsimp [t]; omega
+      have hmul := Nat.mul_le_mul_right p ht'
+      have hrew : (K + 2) * p = p * (K + 1) + p := by ring
+      rw [hrew] at hmul
+      omega
+    exact Nat.lt_of_mul_lt_mul_left (hre.symm ▸ hlt)
+  have hlo : 4 * x < 3 * r := by
+    rw [hx]
+    have ht' : t < 2 * (K + 1) := by dsimp [t]; omega
+    have hm := Nat.mul_lt_mul_of_pos_left ht' (show 0 < p by omega)
+    have hrew : 2 * (t * r) = 2 * (p * (K + 1)) + 2 * K := by rw [hre]; ring
+    have hp2 : p < 2 * r := by
+      apply Nat.lt_of_mul_lt_mul_right (a := t)
+      calc
+        p * t < p * (2 * (K + 1)) := hm
+        _ = 2 * (p * (K + 1)) := by ring
+        _ < 2 * (t * r) := by omega
+        _ = (2 * r) * t := by ring
+    omega
+  have hhi : 2 * r < 3 * x := by
+    have ht' : 5 * (K + 1) + 1 ≤ 3 * t := by dsimp [t]; omega
+    have hm := Nat.mul_le_mul_right p ht'
+    have hl : (5 * (K + 1) + 1) * p = 5 * (p * (K + 1)) + p := by ring
+    have hr' : (3 * t) * p = 3 * (t * p) := by ring
+    rw [hl, hr'] at hm
+    have hp3 : 5 * r < 3 * p := by
+      apply Nat.lt_of_mul_lt_mul_left (a := t)
+      calc
+        t * (5 * r) = 5 * (t * r) := by ring
+        _ = 5 * (p * (K + 1)) + 5 * K := by rw [hre]; ring
+        _ < 3 * (t * p) := by omega
+        _ = t * (3 * p) := by ring
+    omega
+  exact ⟨r, x, hr, hrp, hx, hre, ⟨a * K, by dsimp [x]; ring⟩,
+    ⟨a * (K + 1), by dsimp [x]; ring⟩, ⟨t, hre.symm.trans (mul_comm t r)⟩,
+    no_unweighted_between_offset_ratios hlo hhi⟩
+
+/-- In every progression `1 mod M`, arbitrarily large primes have a
+weighted pair at an offset growing linearly with `p`, with no unweighted
+pair there. This statement does not exclude ED2 at other offsets. -/
+theorem arbitrarily_large_primes_with_moving_weighted_only {M : ℕ} (hM : 4 ≤ M)
+    (N : ℕ) :
+    ∃ p r x : ℕ, p.Prime ∧ N < p ∧ p ≡ 1 [MOD M] ∧
+      0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      (6 * M - 1) * r = p * (3 * M + 1) + 3 * M ∧
+      (3 * M + 1) ∣ x ∧ (3 * M) ∣ x ∧ r ∣ p * (3 * M + 1) + 3 * M ∧
+      (¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e ∣ x ∧ f ∣ x ∧ r ∣ e + f) ∧ ES p := by
+  let K := 3 * M
+  let u := K + 1
+  let t := 2 * K - 1
+  let c := (2 * K + 1) * (K - 2) + 2 * K
+  let b := 1 + (4 * M) * c
+  let L := (4 * M) * (u * t)
+  have hK : 12 ≤ K := by dsimp [K]; omega
+  have hK1 : 1 ≤ K := by omega
+  have hK2 : 2 ≤ K := by omega
+  have hK3 : 1 ≤ 2 * K := by omega
+  have ht : 0 < t := by dsimp [t]; omega
+  have hu : 0 < u := by dsimp [u]; omega
+  have hb : 3 * b + 1 = 4 * (K - 1) * u * t := by
+    calc
+      _ = 4 * (1 + K * c) := by dsimp only [b, K]; ring
+      _ = _ := by dsimp only [c, u, t]; zify [hK1, hK2, hK3]; ring
+  have hcopM : b.Coprime (4 * M) := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqb hqM
+    have hd : q ∣ (4 * M) * c := Dvd.dvd.mul_right hqM c
+    have he : q ∣ 1 + (4 * M) * c := hqb
+    exact hq.not_dvd_one ((Nat.dvd_add_iff_left hd).mpr he)
+  have hcoput : b.Coprime (u * t) := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqb hqut
+    have hd : q ∣ 3 * b := Dvd.dvd.mul_left hqb 3
+    have he : q ∣ 3 * b + 1 := by
+      rw [hb, mul_assoc]
+      exact Dvd.dvd.mul_left hqut (4 * (K - 1))
+    exact hq.not_dvd_one ((Nat.dvd_add_iff_right hd).mpr he)
+  have hL : 0 < L := by dsimp [L]; positivity
+  letI : NeZero L := ⟨hL.ne'⟩
+  have hbu : IsUnit (b : ZMod L) :=
+    (ZMod.isUnit_iff_coprime _ _).mpr (hcopM.mul_right hcoput)
+  obtain ⟨p, hpbound, hp, hpb⟩ := Nat.forall_exists_prime_gt_and_eq_mod hbu (max N (5 * K))
+  have hpm := (ZMod.natCast_eq_natCast_iff p b L).mp hpb
+  have hN : N < p := (le_max_left _ _).trans_lt hpbound
+  have hP : 5 * K < p := (le_max_right _ _).trans_lt hpbound
+  have hML : M ∣ L := ⟨4 * (u * t), by dsimp [L]; ring⟩
+  have hbp : b ≡ 1 [MOD M] := by
+    have hdiv : M ∣ (4 * M) * c := ⟨4 * c, by ring⟩
+    change 1 + (4 * M) * c ≡ 1 [MOD M]
+    simpa using hdiv.modEq_zero_nat.add_left 1
+  have hpM : p ≡ 1 [MOD M] := (hpm.of_dvd hML).trans hbp
+  have hD : 4 * u * t ∣ L := ⟨M, by dsimp [L]; ring⟩
+  have hbD : 4 * u * t ∣ 3 * b + 1 := ⟨K - 1, by rw [hb]; ring⟩
+  have hd : 4 * u * t ∣ 3 * p + 1 :=
+    ((((hpm.of_dvd hD).mul_left 3).add_right 1).dvd_iff (dvd_refl (4 * u * t))).mpr hbD
+  obtain ⟨a, ha⟩ := hd
+  have he : 3 * p + 1 = 4 * a * (K + 1) * (2 * K - 1) := by rw [ha]; dsimp [u, t]; ring
+  obtain ⟨r, x, hr, hrp, hx, hre, huX, htX, hw, hn⟩ :=
+    moving_weighted_only_of_parameters hK hP he
+  have hes := es_divisor_pair p r x (p * (K + 1)) K hp.pos hr hx (Nat.mul_pos hp.pos hu)
+    (by omega) (Nat.mul_dvd_mul (dvd_refl p) huX) (Dvd.dvd.mul_left htX p) hw
+  have hK6 : 2 * K = 6 * M := by dsimp [K]; ring
+  rw [hK6] at hre
+  exact ⟨p, r, x, hp, hN, hpM, hr, hrp, hx, hre, huX, htX, hw, hn, hes⟩
+
 /-- Every reduced progression compatible with `1 mod 4` contains arbitrarily
 large primes with a single short-offset divisor satisfying both branches. -/
 theorem arbitrarily_large_primes_with_both_branches
@@ -6196,6 +6382,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms checked_residue_counts
 #print axioms erdos_242_iff_rigid_remaining120120
 #print axioms arbitrarily_large_primes_with_both_branches
+#print axioms arbitrarily_large_primes_with_moving_weighted_only
 #print axioms remaining120120_has_arbitrarily_large_solutions
 #print axioms simultaneous_offset_iff
 #print axioms no_simultaneous_witness_5569
