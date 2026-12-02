@@ -6687,6 +6687,68 @@ theorem weighted_short_side {p a u v r s : ℕ} (ha : 0 < a) (hu : 0 < u)
     · exact Or.inr (Or.inl ((Nat.mul_le_mul_left r (by omega : r - 1 ≤ s - 1)).trans_lt hshort))
     · exact Or.inr (Or.inr ((Nat.mul_le_mul_right (s - 1) (by omega : s ≤ r)).trans_lt hshort))
 
+/-- A prime with character `-1` in the coefficient of a short weighted
+witness is forced even when the modulator is not a short offset. -/
+theorem weighted_short_coefficient_prime {p a u v r s : ℕ}
+    (hp : p.Prime) (hp8 : p % 8 = 1) (ha : 0 < a) (hv : 0 < v)
+    (hr : 0 < r) (hrp : r < p)
+    (hx : 4 * a * u * v = p + r) (hrs : r * s = 4 * a * u ^ 2 + 1) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1 := by
+  have hm : 4 * a * v ∣ p + r := ⟨u, by rw [← hx]; ring⟩
+  have hprod : (p + r) ^ 2 + 4 * a * v ^ 2 = (4 * a * v ^ 2) * (r * s) := by
+    rw [← hx, hrs]
+    ring
+  have hh : r ∣ (p + r) ^ 2 + 4 * a * v ^ 2 :=
+    hprod ▸ ⟨(4 * a * v ^ 2) * s, by ring⟩
+  have hq : r ∣ p ^ 2 + 4 * a * v ^ 2 :=
+    Nat.modEq_zero_iff_dvd.mp ((quadratic_shift_modEq p r _).symm.trans hh.modEq_zero_nat)
+  obtain ⟨q, hqp, hqa, hqc, _⟩ := weighted_quadratic_nonresidue_bound hp hp8 ha hv hr hrp hq hm
+  exact ⟨q, hqp, hqa, hqc⟩
+
+/-- If a modulator is chosen by `p = k*(s+1)+1`, a nonresidue coefficient
+prime cannot come from `s+1`. It must divide `k*s+1` and see the same
+quadratic character on `k` as on `p`. -/
+theorem weighted_coefficient_prime_of_predecessor_modulator {p a u t s k q : ℕ}
+    (hqp : q.Prime) (hqa : q ∣ a) (hqc : jacobiSym (p : ℤ) q = -1)
+    (hprod : 4 * a * u * t = p * s + 1) (hp : p = k * (s + 1) + 1) :
+    q ∣ k * s + 1 ∧ jacobiSym (k : ℤ) q = -1 := by
+  have hfac : p * s + 1 = (s + 1) * (k * s + 1) := by rw [hp]; ring
+  have hdiv : q ∣ p * s + 1 := ⟨4 * (a / q) * u * t, by
+    rw [← hprod]
+    have h := Nat.mul_div_cancel' hqa
+    calc
+      _ = 4 * (q * (a / q)) * u * t := by rw [h]
+      _ = _ := by ring⟩
+  rw [hfac] at hdiv
+  have hleft : ¬ q ∣ s + 1 := by
+    intro h
+    have hm : p ≡ 1 [MOD q] := by
+      rw [hp]
+      simpa only [zero_add] using (Dvd.dvd.mul_left h k).modEq_zero_nat.add_right 1
+    have hm' : (p : ℤ) ≡ 1 [ZMOD (q : ℤ)] := Int.natCast_modEq_iff.mpr hm
+    rw [jacobiSym.mod_left' hm', jacobiSym.one_left] at hqc
+    norm_num at hqc
+  have hright := (hqp.dvd_mul.mp hdiv).resolve_left hleft
+  have hpk : p = (k * s + 1) + k := by rw [hp]; ring
+  have hm : p ≡ k [MOD q] := by
+    rw [hpk]
+    simpa only [zero_add] using hright.modEq_zero_nat.add_right k
+  have hm' : (p : ℤ) ≡ (k : ℤ) [ZMOD (q : ℤ)] := Int.natCast_modEq_iff.mpr hm
+  exact ⟨hright, (jacobiSym.mod_left' hm').symm.trans hqc⟩
+
+/-- A square quotient of `p-1` cannot generate the modulator of a short
+weighted witness. In particular this excludes `s = p-2`. -/
+theorem weighted_short_no_square_predecessor {p a u t v r s b : ℕ}
+    (hp : p.Prime) (hp8 : p % 8 = 1) (ha : 0 < a) (hv : 0 < v)
+    (hr : 0 < r) (hrp : r < p) (hx : 4 * a * u * v = p + r)
+    (hrs : r * s = 4 * a * u ^ 2 + 1) (hprod : 4 * a * u * t = p * s + 1) :
+    p ≠ b ^ 2 * (s + 1) + 1 := by
+  intro h
+  obtain ⟨q, hqp, hqa, hqc⟩ := weighted_short_coefficient_prime hp hp8 ha hv hr hrp hx hrs
+  have he := (weighted_coefficient_prime_of_predecessor_modulator hqp hqa hqc hprod h).2
+  rw [Nat.cast_pow, jacobiSym.pow_left] at he
+  nlinarith only [he, sq_nonneg (jacobiSym (b : ℤ) q)]
+
 /-- The proper weighted witness, normalized at its short offset and with
 at least one of its three sides subject to the quadratic bound. -/
 def ShortSideWeightedModulator (p : ℕ) : Prop :=
@@ -6980,6 +7042,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_proper_weighted_modulator
 #print axioms weighted_short_side
+#print axioms weighted_short_coefficient_prime
+#print axioms weighted_coefficient_prime_of_predecessor_modulator
+#print axioms weighted_short_no_square_predecessor
 #print axioms shortSideWeightedModulator_of_rigid_ES
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_short_side
 #print axioms ES_of_smallRSide
