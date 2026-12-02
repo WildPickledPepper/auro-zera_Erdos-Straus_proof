@@ -3848,6 +3848,150 @@ theorem ES_of_ED2Witness {p : ℕ} (hp : 0 < p) (h : ED2Witness p) : ES p := by
   obtain ⟨a, u, t, ha, hu, ht, hd⟩ := h
   exact es_ed2_family p a t u hp ha ht hu (by simpa only [add_comm] using hd)
 
+private theorem divisor_mod24_units {n d : ℕ} (hn : n % 24 = 1) (hd : d ∣ n) :
+    d % 24 = 1 ∨ d % 24 = 5 ∨ d % 24 = 7 ∨ d % 24 = 11 ∨
+    d % 24 = 13 ∨ d % 24 = 17 ∨ d % 24 = 19 ∨ d % 24 = 23 := by
+  have hm : n ≡ 1 [MOD 24] := by unfold Nat.ModEq; simpa using hn
+  have hc : n.Coprime 24 := by rw [Nat.coprime_iff_gcd_eq_one, hm.gcd_eq, Nat.gcd_one_left]
+  have hdc := (hc.of_dvd_left hd).gcd_eq_one
+  rw [← (Nat.mod_modEq d 24).gcd_eq] at hdc
+  have hlt := Nat.mod_lt d (by decide : 0 < 24)
+  generalize d % 24 = z at hlt hdc ⊢
+  interval_cases z <;> norm_num at *
+
+/-- At an exponent-two modulus, the product of two divisor residues is
+again a divisor residue. An overlapping gcd disappears as a square. -/
+private theorem divisor_mod24_mul {n d e : ℕ} (hn : n % 24 = 1)
+    (hd : d ∣ n) (he : e ∣ n) :
+    ∃ f : ℕ, f ∣ n ∧ (d * e) ≡ f [MOD 24] := by
+  let g := Nat.gcd d e
+  let l := Nat.lcm d e
+  have hgn : g ∣ n := (Nat.gcd_dvd_left d e).trans hd
+  have hgl : g ∣ l := (Nat.gcd_dvd_left d e).trans (Nat.dvd_lcm_left d e)
+  obtain ⟨f, hf⟩ := hgl
+  have hfn : f ∣ n :=
+    (show f ∣ l from ⟨g, hf.trans (mul_comm _ _)⟩).trans (Nat.lcm_dvd hd he)
+  have hg : g ^ 2 ≡ 1 [MOD 24] := by
+    have hor := divisor_mod24_units hn hgn
+    unfold Nat.ModEq
+    rw [pow_two, Nat.mul_mod]
+    rcases hor with h | h | h | h | h | h | h | h <;> rw [h]
+  have hde : d * e = g ^ 2 * f := by
+    calc
+      _ = g * l := (Nat.gcd_mul_lcm d e).symm
+      _ = _ := by rw [hf]; ring
+  refine ⟨f, hfn, ?_⟩
+  rw [hde]
+  simpa only [one_mul] using hg.mul_right f
+
+private theorem residue24_hyperplane (P : ℕ → Prop)
+    (h : ∀ a b, P a → P b → P ((a * b) % 24)) (hn : ¬ P 23) :
+    (¬ P 13 ∧ ¬ P 17 ∧ ¬ P 19) ∨ (¬ P 7 ∧ ¬ P 11 ∧ ¬ P 19) ∨
+    (¬ P 5 ∧ ¬ P 11 ∧ ¬ P 17) ∨ (¬ P 5 ∧ ¬ P 7 ∧ ¬ P 13) := by
+  have h1 : ¬ (P 5 ∧ P 19) := fun ⟨a,b⟩ => hn (h 5 19 a b)
+  have h2 : ¬ (P 7 ∧ P 17) := fun ⟨a,b⟩ => hn (h 7 17 a b)
+  have h3 : ¬ (P 11 ∧ P 13) := fun ⟨a,b⟩ => hn (h 11 13 a b)
+  have h4 : P 5 → P 7 → P 11 := h 5 7
+  have h7 : P 5 → P 11 → P 7 := h 5 11
+  have h9 : P 7 → P 11 → P 5 := h 7 11
+  have h11 : P 13 → P 17 → P 5 := h 13 17
+  by_cases hP5 : P 5
+  · by_cases hP7 : P 7
+    · exact Or.inl ⟨fun a => h3 ⟨h4 hP5 hP7, a⟩,
+        fun a => h2 ⟨hP7, a⟩, fun a => h1 ⟨hP5, a⟩⟩
+    · exact Or.inr (Or.inl ⟨hP7, fun a => hP7 (h7 hP5 a), fun a => h1 ⟨hP5, a⟩⟩)
+  · by_cases hP7 : P 7
+    · exact Or.inr (Or.inr (Or.inl ⟨hP5, fun a => hP5 (h9 hP7 a), fun a => h2 ⟨hP7, a⟩⟩))
+    · by_cases hP13 : P 13
+      · exact Or.inr (Or.inr (Or.inl ⟨hP5, fun a => h3 ⟨a, hP13⟩, fun a => hP5 (h11 hP13 a)⟩))
+      · exact Or.inr (Or.inr (Or.inr ⟨hP5, hP7, hP13⟩))
+
+/-- All divisors live in one of the four index-two subgroups of the
+unit residues modulo 24 that do not contain `-1`. -/
+def DivisorResidues24Restricted (n : ℕ) : Prop :=
+  (∀ d : ℕ, d ∣ n → d % 24 = 1 ∨ d % 24 = 5 ∨ d % 24 = 7 ∨ d % 24 = 11) ∨
+  (∀ d : ℕ, d ∣ n → d % 24 = 1 ∨ d % 24 = 5 ∨ d % 24 = 13 ∨ d % 24 = 17) ∨
+  (∀ d : ℕ, d ∣ n → d % 24 = 1 ∨ d % 24 = 7 ∨ d % 24 = 13 ∨ d % 24 = 19) ∨
+  (∀ d : ℕ, d ∣ n → d % 24 = 1 ∨ d % 24 = 11 ∨ d % 24 = 17 ∨ d % 24 = 19)
+
+theorem divisor_residue_24_restricted_of_no_minus_one {n : ℕ} (hn : n % 24 = 1)
+    (hbad : ¬ ∃ d : ℕ, d ∣ n ∧ d % 24 = 23) : DivisorResidues24Restricted n := by
+  let P := fun z => ∃ d : ℕ, d ∣ n ∧ d % 24 = z
+  have hp : ∀ a b, P a → P b → P ((a * b) % 24) := by
+    rintro a b ⟨d, hd, rfl⟩ ⟨e, he, rfl⟩
+    obtain ⟨f, hf, hm⟩ := divisor_mod24_mul hn hd he
+    refine ⟨f, hf, ?_⟩
+    rw [← Nat.mul_mod]
+    exact hm.symm
+  have hor := residue24_hyperplane P hp hbad
+  rcases hor with he | he | he | he
+  · left
+    intro d hd
+    have hunit := divisor_mod24_units hn hd
+    have hn13 : d % 24 ≠ 13 := fun h => he.1 ⟨d, hd, h⟩
+    have hn17 : d % 24 ≠ 17 := fun h => he.2.1 ⟨d, hd, h⟩
+    have hn19 : d % 24 ≠ 19 := fun h => he.2.2 ⟨d, hd, h⟩
+    have hn23 : d % 24 ≠ 23 := fun h => hbad ⟨d, hd, h⟩
+    omega
+  · right; left
+    intro d hd
+    have hunit := divisor_mod24_units hn hd
+    have hn7 : d % 24 ≠ 7 := fun h => he.1 ⟨d, hd, h⟩
+    have hn11 : d % 24 ≠ 11 := fun h => he.2.1 ⟨d, hd, h⟩
+    have hn19 : d % 24 ≠ 19 := fun h => he.2.2 ⟨d, hd, h⟩
+    have hn23 : d % 24 ≠ 23 := fun h => hbad ⟨d, hd, h⟩
+    omega
+  · right; right; left
+    intro d hd
+    have hunit := divisor_mod24_units hn hd
+    have hn5 : d % 24 ≠ 5 := fun h => he.1 ⟨d, hd, h⟩
+    have hn11 : d % 24 ≠ 11 := fun h => he.2.1 ⟨d, hd, h⟩
+    have hn17 : d % 24 ≠ 17 := fun h => he.2.2 ⟨d, hd, h⟩
+    have hn23 : d % 24 ≠ 23 := fun h => hbad ⟨d, hd, h⟩
+    omega
+  · right; right; right
+    intro d hd
+    have hunit := divisor_mod24_units hn hd
+    have hn5 : d % 24 ≠ 5 := fun h => he.1 ⟨d, hd, h⟩
+    have hn7 : d % 24 ≠ 7 := fun h => he.2.1 ⟨d, hd, h⟩
+    have hn13 : d % 24 ≠ 13 := fun h => he.2.2 ⟨d, hd, h⟩
+    have hn23 : d % 24 ≠ 23 := fun h => hbad ⟨d, hd, h⟩
+    omega
+
+theorem ED2Witness_of_shift24 {p u d : ℕ} (hu : u ∣ 6)
+    (hd : d ∣ p + 24 * u) (hm : d % 24 = 23) : ED2Witness p := by
+  obtain ⟨a, ha⟩ := hu
+  have ha0 : 0 < a := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at ha; omega
+  have hu0 : 0 < u := Nat.pos_of_ne_zero fun e => by rw [e, zero_mul] at ha; omega
+  let t := d / 24 + 1
+  have ht : 0 < t := by dsimp [t]; omega
+  have he : 4 * a * u = 24 := by
+    calc
+      _ = 4 * (u * a) := by ring
+      _ = _ := by rw [← ha]
+  have he' : 4 * a * u ^ 2 = 24 * u := by
+    calc
+      _ = (4 * a * u) * u := by ring
+      _ = _ := by rw [he]
+  have ht' : (4 * a * u * t - 1) = d := by
+    have hd' := Nat.mod_add_div d 24
+    rw [hm] at hd'
+    dsimp [t]
+    rw [he]
+    omega
+  exact ⟨a, u, t, ha0, hu0, ht, by rwa [ht', he']⟩
+
+/-- Failure of ED2 forces four simultaneous restrictions on shifted
+integers, without a bound on `p` or on their divisors. -/
+theorem ed2_failure_restricts_four_shifts {p : ℕ} (hp24 : p % 24 = 1)
+    (h : ¬ ED2Witness p) :
+    ∀ u : ℕ, u ∣ 6 → DivisorResidues24Restricted (p + 24 * u) := by
+  intro u hu
+  apply divisor_residue_24_restricted_of_no_minus_one
+  · rwa [Nat.add_mul_mod_self_left]
+  · rintro ⟨d, hd, hm⟩
+    exact h (ED2Witness_of_shift24 hu hd hm)
+
 /-- An unweighted short-offset witness belongs to ED2. In primitive
 coordinates the ED2 divisor is `4*a*u*t-1`, where `u+v = r*t`. -/
 theorem ED2Witness_of_unweighted_square {p r x d : ℕ} (hp : 0 < p)
@@ -7497,6 +7641,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_429241_via_odd_order
 #print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
 #print axioms ED2Witness_of_unweighted_square
+#print axioms ED2Witness_of_shift24
+#print axioms ed2_failure_restricts_four_shifts
 #print axioms ED2Witness_short_moduli
 #print axioms ed2_iff_small_side
 #print axioms ES_iff_weighted_short_offset_of_not_ED2
