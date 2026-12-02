@@ -4483,6 +4483,150 @@ theorem ResidueRule.unweighted_inverse_valid {t u d c c' : ℕ}
   · simpa only [mul_assoc, mul_comm t u] using hm
   · exact (ZMod.natCast_zmod_eq_zero_iff_dvd (c' * u + t) d).mp (by push_cast; exact hz)
 
+/-- A character modulus for a certificate. On the weighted branch this
+can be strictly smaller than the period of the certificate. -/
+def ResidueRule.characterModulus : ResidueRule → ℕ
+  | .weighted a _ _ _ => a
+  | .unweighted _ _ d _ => d
+
+private theorem jacobi_neg_of_add_dvd {r b n : ℕ} (hr4 : r % 4 = 3)
+    (hb : jacobiSym (b : ℤ) r = 1) (hd : r ∣ n + b) :
+    jacobiSym (n : ℤ) r = -1 := by
+  obtain ⟨j, hj⟩ := hd
+  have hr2 : r % 2 = 1 := by omega
+  have hm : (n : ℤ) ≡ -(b : ℤ) [ZMOD (r : ℤ)] := by
+    have he : (n : ℤ) + b = (r : ℤ) * j := by exact_mod_cast hj
+    exact Int.modEq_iff_dvd.mpr ⟨-(j : ℤ), by linarith⟩
+  rw [jacobiSym.mod_left' hm, jacobiSym.neg _ (Nat.odd_iff.mpr hr2),
+    ZMod.χ₄_nat_eq_if_mod_four, hr2, hr4, hb]
+  norm_num
+
+/-- Every matched rule forces a negative Jacobi symbol, not merely a
+nontrivial residue. No primality of the input is used. -/
+theorem ResidueRule.character_of_matches {n : ℕ} (hn : n % 8 = 1)
+    (w : ResidueRule) (hw : w.valid = true) (hm : w.matches n = true) :
+    jacobiSym (n : ℤ) w.characterModulus = -1 := by
+  cases w with
+  | weighted a u r c =>
+    unfold ResidueRule.valid at hw
+    obtain ⟨ha, hu, hr, hdr, hdc⟩ := of_decide_eq_true hw
+    have hnmod : n % (4 * a * u) = c := beq_iff_eq.mp hm
+    have hdiv : 4 * a * u ∣ n + r := by
+      apply Nat.dvd_of_mod_eq_zero
+      rw [← Nat.mod_add_mod, hnmod]
+      exact Nat.mod_eq_zero_of_dvd hdc
+    obtain ⟨v, hv⟩ := hdiv
+    have hx : 4 * (a * u * v) = n + r := by rw [hv]; ring
+    have hr4 : r % 4 = 3 := by omega
+    have hro : Odd r := Nat.odd_iff.mpr (by omega)
+    have huN : u ∣ 4 * a * u ^ 2 := ⟨4 * a * u, by ring⟩
+    have hcu : u.Coprime r := by
+      apply Nat.coprime_of_dvd
+      intro q hq hqu hqr
+      exact hq.not_dvd_one ((Nat.dvd_add_iff_right (hqu.trans huN)).mpr (hqr.trans hdr))
+    have h4 : jacobiSym 4 r = 1 :=
+      square_symbol_one (s := 2) (by decide) ((Nat.coprime_two_left.mpr hro).pow_left 2)
+    have hu2 : jacobiSym ((u : ℤ)^2) r = 1 := by
+      apply jacobiSym.sq_one'
+      rw [Int.gcd_natCast_natCast]
+      exact hcu.gcd_eq_one
+    have hneg := jacobi_neg_of_add_dvd hr4 (jacobiSym.one_left r) hdr
+    rw [Nat.cast_mul, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat,
+      jacobiSym.mul_left, jacobiSym.mul_left, h4, hu2, one_mul, mul_one] at hneg
+    exact (jacobi_cofactor_transport hn hr4 hx ha ⟨u * v, by ring⟩).symm.trans hneg
+  | unweighted t u d c =>
+    unfold ResidueRule.valid at hw
+    obtain ⟨ht, hu, hdc, hdiv⟩ := of_decide_eq_true hw
+    let L := 4 * t * u
+    have hL : 0 < L := by dsimp [L]; positivity
+    have hdL : L ∣ d + 1 := by
+      have h := Nat.mod_add_div d L
+      change d % L = L - 1 at hdc
+      rw [hdc] at h
+      exact ⟨d / L + 1, by rw [Nat.mul_add, mul_one]; omega⟩
+    obtain ⟨v, hv⟩ := hdL
+    have hx : 4 * (t * u * v) = 1 + d := by rw [add_comm 1 d, hv]; dsimp [L]; ring
+    have hd4 : d % 4 = 3 := by omega
+    have hjt : jacobiSym (t : ℤ) d = 1 :=
+      (jacobi_cofactor_transport (by decide : 1 % 8 = 1) hd4 hx ht ⟨u * v, by ring⟩).trans
+        (jacobiSym.one_left t)
+    have hju : jacobiSym (u : ℤ) d = 1 :=
+      (jacobi_cofactor_transport (by decide : 1 % 8 = 1) hd4 hx hu ⟨t * v, by ring⟩).trans
+        (jacobiSym.one_left u)
+    have hnc : n % d = c := beq_iff_eq.mp hm
+    have hnc' : n ≡ c [MOD d] := hnc ▸ (Nat.mod_modEq n d).symm
+    have hdv := (((hnc'.mul_right t).add_right u).dvd_iff (dvd_refl d)).mpr hdiv
+    have hneg := jacobi_neg_of_add_dvd hd4 hju hdv
+    rw [Nat.cast_mul, jacobiSym.mul_left, hjt, mul_one] at hneg
+    exact hneg
+
+/-- An odd square cannot match either kind of valid certificate. -/
+theorem ResidueRule.misses_odd_square {b : ℕ} (hb : Odd b) (w : ResidueRule)
+    (hw : w.valid = true) : w.matches (b ^ 2) = false := by
+  by_cases hm : w.matches (b ^ 2) = true
+  · have hn : b ^ 2 % 8 = 1 := by
+      have hb2 : b % 2 = 1 := Nat.odd_iff.mp hb
+      rw [pow_two, Nat.mul_mod]
+      have hlt := Nat.mod_lt b (by decide : 0 < 8)
+      have he : (b % 8) % 2 = 1 := by omega
+      generalize b % 8 = k at hlt he ⊢
+      interval_cases k <;> omega
+    have h := w.character_of_matches hn hw hm
+    rw [Nat.cast_pow, jacobiSym.pow_left] at h
+    nlinarith only [h, sq_nonneg (jacobiSym (b : ℤ) w.characterModulus)]
+  · simp [hm]
+
+/-- A finite table is evaded by arbitrarily large primes in `1 mod 840`.
+Only its character moduli, not the full certificate periods, are needed. -/
+theorem hard_primes_evade_finite_residue_rules (ws : List ResidueRule)
+    (hv : ∀ w ∈ ws, w.valid = true) (N : ℕ) :
+    ∃ p : ℕ, p.Prime ∧ N < p ∧ p % 840 = 1 ∧
+      ∀ w ∈ ws, w.matches p = false := by
+  let ms := ws.map ResidueRule.characterModulus
+  have hpos (w : ResidueRule) (hw : w ∈ ws) : 0 < w.characterModulus := by
+    have hh := hv w hw
+    cases w with
+    | weighted a u r c =>
+      unfold ResidueRule.valid at hh
+      exact (of_decide_eq_true hh).1
+    | unweighted t u d c =>
+      unfold ResidueRule.valid at hh
+      obtain ⟨ht, hu, hd, _⟩ := of_decide_eq_true hh
+      have hL : 4 ≤ 4 * t * u := by nlinarith [Nat.mul_pos ht hu]
+      change 0 < d
+      by_cases he : d = 0
+      · simp [he] at hd
+        omega
+      · omega
+  have hprod : ∀ l : List ℕ, (∀ z ∈ l, 0 < z) → 0 < l.prod := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons z l ih =>
+      intro h
+      rw [List.prod_cons]
+      exact Nat.mul_pos (h z (by simp)) (ih (fun b hb => h b (by simp [hb])))
+  have hms : 0 < ms.prod := hprod ms (by
+    intro z hz
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hz
+    exact hpos w hw)
+  let M := 840 * ms.prod
+  have hM : M ≠ 0 := (Nat.mul_pos (by decide) hms).ne'
+  obtain ⟨p, hp, hpn, hmod⟩ := Nat.exists_prime_gt_modEq_one N hM
+  have hp840 : p % 840 = 1 := hmod.of_dvd (show 840 ∣ M from Nat.dvd_mul_right _ _)
+  refine ⟨p, hp, hpn, hp840, ?_⟩
+  intro w hw
+  by_cases he : w.matches p = true
+  · have hj := w.character_of_matches (by omega) (hv w hw) he
+    have hd : w.characterModulus ∣ M :=
+      (List.dvd_prod (List.mem_map.mpr ⟨w, hw, rfl⟩ : w.characterModulus ∈ ms)).trans
+        (Nat.dvd_mul_left _ _)
+    have hh : (p : ℤ) ≡ 1 [ZMOD (w.characterModulus : ℤ)] :=
+      Int.natCast_modEq_iff.mpr (hmod.of_dvd hd)
+    rw [jacobiSym.mod_left' hh, jacobiSym.one_left] at hj
+    norm_num at hj
+  · simp [he]
+
 private theorem ResidueRule.sound {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (w : ResidueRule) (hw : w.valid = true) (hm : w.matches p = true) : ES p := by
   apply (ES_iff_dual_divisor hp hp4).mpr
@@ -7402,6 +7546,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides
 #print axioms ResidueRule.weighted_inverse_valid
 #print axioms ResidueRule.unweighted_inverse_valid
+#print axioms ResidueRule.character_of_matches
+#print axioms ResidueRule.misses_odd_square
+#print axioms hard_primes_evade_finite_residue_rules
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
