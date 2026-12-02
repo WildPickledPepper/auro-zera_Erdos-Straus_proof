@@ -4603,6 +4603,121 @@ theorem weighted_quadratic_iff_canonical {p : ℕ} (hp : p.Prime) (hp8 : p % 8 =
   · rintro ⟨a, v, r, q, ha, _, hv, hr, hrp, hq, hm, _, _⟩
     exact ⟨a, v, r, ha, hv, hr, hrp, hq, hm⟩
 
+/-- A factor in the class 1 can be stripped from a quadratic witness
+without changing either its perturbation or its divisibility modulus. -/
+theorem weighted_quadratic_strip_factor {p a v r c : ℕ} (hr : 0 < r) (hc : 1 < c)
+    (hcr : c ∣ r) (hc1 : c ≡ 1 [MOD 4 * a * v])
+    (hn : r ∣ p ^ 2 + 4 * a * v ^ 2) (hm : 4 * a * v ∣ p + r) :
+    ∃ k : ℕ, 0 < k ∧ k < r ∧ k ∣ p ^ 2 + 4 * a * v ^ 2 ∧
+      4 * a * v ∣ p + k := by
+  obtain ⟨k, hk⟩ := hcr
+  have hk0 : 0 < k := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at hk; omega
+  have hkr : k < r := by
+    rw [hk]
+    simpa only [one_mul] using Nat.mul_lt_mul_of_pos_right hc hk0
+  have he : r ≡ k [MOD 4 * a * v] := by rw [hk]; simpa only [one_mul] using hc1.mul_right k
+  exact ⟨k, hk0, hkr, (show k ∣ r from ⟨c, by rw [hk, mul_comm]⟩).trans hn,
+    ((he.add_left p).dvd_iff (dvd_refl (4 * a * v))).mp hm⟩
+
+/-- A minimal short factor, with the canonical coefficient and
+perturbation fixed, has no nontrivial divisor congruent to one. -/
+theorem canonical_quadratic_has_irredundant_factor {p : ℕ} (h : CanonicalWeightedQuadraticWitness p) :
+    ∃ a v r q : ℕ, 0 < a ∧ Squarefree a ∧ 1 < v ∧ 0 < r ∧ r < p ∧
+      r ∣ p ^ 2 + 4 * a * v ^ 2 ∧ 4 * a * v ∣ p + r ∧ a * (4 * a * v ^ 2) < p ^ 2 ∧
+      q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1 ∧
+      ∀ c : ℕ, 1 < c → c ∣ r → ¬ c ≡ 1 [MOD 4 * a * v] := by
+  classical
+  obtain ⟨a, v, r, q, ha, hs, hv, hr, hrp, hn, hm, hb, hqp, hqa, hqc⟩ := h
+  let P (r : ℕ) := 0 < r ∧ r < p ∧ r ∣ p ^ 2 + 4 * a * v ^ 2 ∧ 4 * a * v ∣ p + r
+  have hex : ∃ r, P r := ⟨r, hr, hrp, hn, hm⟩
+  let r₀ := Nat.find hex
+  have hr₀ : P r₀ := Nat.find_spec hex
+  obtain ⟨hr₀pos, hr₀p, hr₀n, hr₀m⟩ := hr₀
+  refine ⟨a, v, r₀, q, ha, hs, hv, hr₀pos, hr₀p, hr₀n, hr₀m, hb, hqp, hqa, hqc, ?_⟩
+  intro c hc hcd hc1
+  obtain ⟨k, hk, hkr, hkn, hkm⟩ :=
+    weighted_quadratic_strip_factor hr₀pos hc hcd hc1 hr₀n hr₀m
+  exact (Nat.find_min hex hkr) ⟨hk, hkr.trans hr₀p, hkn, hkm⟩
+
+/-- Distinct prefix products of the prime factors fit inside the unit group.
+Equal prefixes would expose a nonempty removable factor. -/
+theorem primeFactors_length_lt_totient_of_no_unit_factor {r m : ℕ} (hr : 0 < r)
+    (hm : 0 < m) (hc : r.Coprime m) (h : ∀ d : ℕ, 1 < d → d ∣ r → ¬ d ≡ 1 [MOD m]) :
+    r.primeFactorsList.length < m.totient := by
+  classical
+  letI : NeZero m := ⟨hm.ne'⟩
+  let L := r.primeFactorsList
+  have hL : L.prod = r := Nat.prod_primeFactorsList hr.ne'
+  have hpre (i : ℕ) : (L.take i).prod ∣ r :=
+    ⟨(L.drop i).prod, by rw [← List.prod_append, List.take_append_drop, hL]⟩
+  let f (i : Fin (L.length + 1)) : (ZMod m)ˣ :=
+    ZMod.unitOfCoprime (L.take i.val).prod (hc.of_dvd_left (hpre i.val))
+  have hneq {i j : Fin (L.length + 1)} (hij : i.val < j.val) (he : f i = f j) : False := by
+    let B := (L.drop i.val).take (j.val - i.val)
+    have htake : L.take j.val = L.take i.val ++ B := by
+      dsimp only [B]
+      rw [← List.take_add, Nat.add_sub_of_le hij.le]
+    have hprod : (L.take j.val).prod = (L.take i.val).prod * B.prod := by
+      rw [htake, List.prod_append]
+    have hd : B.prod ∣ r :=
+      (show B.prod ∣ (L.take j.val).prod from ⟨(L.take i.val).prod, hprod.trans (mul_comm _ _)⟩).trans
+        (hpre j.val)
+    have hne : B ≠ [] := by
+      intro e
+      have hh := congrArg List.length htake
+      rw [e, List.append_nil, List.length_take, List.length_take,
+        Nat.min_eq_left (by have := j.isLt; omega : j.val ≤ L.length),
+        Nat.min_eq_left (by have := i.isLt; omega : i.val ≤ L.length)] at hh
+      omega
+    obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil B hne
+    have hqp : Nat.Prime q :=
+      Nat.prime_of_mem_primeFactorsList (List.mem_of_mem_drop (List.mem_of_mem_take hq))
+    have hB0 : 0 < B.prod := Nat.pos_of_ne_zero fun e => by
+      obtain ⟨k, hk⟩ := hd
+      rw [e, zero_mul] at hk
+      omega
+    have hB1 : 1 < B.prod := hqp.one_lt.trans_le (Nat.le_of_dvd hB0 (List.dvd_prod hq))
+    have he' := congrArg (fun a : (ZMod m)ˣ => (a : ZMod m)) he
+    have hm' : (L.take i.val).prod ≡ (L.take j.val).prod [MOD m] := by
+      apply (ZMod.natCast_eq_natCast_iff _ _ _).mp
+      simpa only [f, ZMod.coe_unitOfCoprime] using he'
+    rw [hprod] at hm'
+    have hc' := (hc.of_dvd_left (hpre i.val)).symm.gcd_eq_one
+    have hunit : B.prod ≡ 1 [MOD m] :=
+      Nat.ModEq.cancel_left_of_coprime hc' (by simpa only [mul_one] using hm'.symm)
+    exact h _ hB1 hd hunit
+  have hinj : Function.Injective f := by
+    intro i j he
+    rcases lt_trichotomy i.val j.val with hij | hij | hij
+    · exact False.elim (hneq hij he)
+    · exact Fin.ext hij
+    · exact False.elim (hneq hij he.symm)
+  have hcard := Fintype.card_le_of_injective f hinj
+  rw [Fintype.card_fin, ZMod.card_units_eq_totient] at hcard
+  exact hcard
+
+/-- The canonical witness with a factor from which no unit block can
+be removed; its prime-factor length is strictly below the totient. -/
+def IrredundantWeightedQuadraticWitness (p : ℕ) : Prop :=
+  ∃ a v r q : ℕ, 0 < a ∧ Squarefree a ∧ 1 < v ∧ 0 < r ∧ r < p ∧
+    r ∣ p ^ 2 + 4 * a * v ^ 2 ∧ 4 * a * v ∣ p + r ∧ a * (4 * a * v ^ 2) < p ^ 2 ∧
+    q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1 ∧
+    r.primeFactorsList.length < (4 * a * v).totient ∧
+    ∀ c : ℕ, 1 < c → c ∣ r → ¬ c ≡ 1 [MOD 4 * a * v]
+
+theorem canonical_weighted_iff_irredundant {p : ℕ} (hp : p.Prime) :
+    CanonicalWeightedQuadraticWitness p ↔ IrredundantWeightedQuadraticWitness p := by
+  constructor
+  · intro h
+    obtain ⟨a, v, r, q, ha, hs, hv, hr, hrp, hn, hm, hb, hqp, hqa, hqc, he⟩ :=
+      canonical_quadratic_has_irredundant_factor h
+    have hc := (Nat.coprime_of_lt_prime hr hrp hp).symm
+    have hcr := (Nat.coprime_add_self_right.mpr hc).of_dvd_right hm
+    have hlen := primeFactors_length_lt_totient_of_no_unit_factor hr (by positivity) hcr he
+    exact ⟨a, v, r, q, ha, hs, hv, hr, hrp, hn, hm, hb, hqp, hqa, hqc, hlen, he⟩
+  · rintro ⟨a, v, r, q, ha, hs, hv, hr, hrp, hn, hm, hb, hqp, hqa, hqc, _⟩
+    exact ⟨a, v, r, q, ha, hs, hv, hr, hrp, hn, hm, hb, hqp, hqa, hqc⟩
+
 /-- A weighted short-offset witness on the rigid branch must have a
 composite odd part in its first denominator. -/
 theorem rigid_weighted_composite_odd_part {p r x d : ℕ} (hp : RigidPrime p)
@@ -7823,6 +7938,18 @@ theorem erdos_242_iff_rigid_remaining_canonical_quadratic :
       ((ES_iff_weighted_short_offset_of_not_ED2 hp.1 hp4 hed).mpr
         ((rigid_weighted_short_iff_quadratic hp).mpr hw))
 
+theorem erdos_242_iff_rigid_remaining_irredundant_quadratic :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        IrredundantWeightedQuadraticWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_canonical_quadratic]
+  exact ⟨fun h p hp hm hge he hu =>
+    (canonical_weighted_iff_irredundant hp.1).mp (h p hp hm hge he hu),
+    fun h p hp hm hge he hu =>
+      (canonical_weighted_iff_irredundant hp.1).mpr (h p hp hm hge he hu)⟩
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -7991,6 +8118,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms weighted_quadratic_squarefree_normalization
 #print axioms weighted_quadratic_iff_canonical
 #print axioms erdos_242_iff_rigid_remaining_canonical_quadratic
+#print axioms weighted_quadratic_strip_factor
+#print axioms primeFactors_length_lt_totient_of_no_unit_factor
+#print axioms erdos_242_iff_rigid_remaining_irredundant_quadratic
 #print axioms ResidueRule.weighted_inverse_valid
 #print axioms ResidueRule.unweighted_inverse_valid
 #print axioms ResidueRule.character_of_matches
