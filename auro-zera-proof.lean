@@ -3397,6 +3397,61 @@ theorem dyadic_nonresidue_weighted_iff {p r q k : ℕ} (hq : q.Prime)
     · exact ⟨1, 2 ^ j, one_dvd _, hd, by simpa using h⟩
     · exact ⟨2 ^ j, 1, hd, one_dvd _, h⟩
 
+/-- A dyadic weighted pair with nonresidue odd part always falls into a
+previously excluded rigid family. In the shift case the witness is the
+complementary factor of `r` in `p + 2^j`, not `r` itself. -/
+theorem rigidPrime_no_dyadic_nonresidue_weighted {p r q k : ℕ} (hp : RigidPrime p)
+    (hq : q.Prime) (hr : r % 8 = 7) (hc : r.Coprime (2 ^ k * q))
+    (hx : 4 * (2 ^ k * q) = p + r)
+    (hpr : jacobiSym (p : ℤ) r = -1) (hqr : jacobiSym (q : ℤ) r = -1) :
+    ¬ ∃ e f : ℕ, e ∣ 2 ^ k * q ∧ f ∣ 2 ^ k * q ∧ r ∣ p * e + f := by
+  intro hw
+  rcases hp with ⟨hp, _, hhard, hshift, hed1, huk⟩
+  have hp4 : p % 4 = 1 := by rcases hhard with h | h | h | h | h | h <;> omega
+  have hr4 : r % 4 = 3 := by omega
+  have hx' : (p + r) / 4 = 2 ^ k * q := by omega
+  obtain ⟨j, hj, h | h⟩ := (dyadic_nonresidue_weighted_iff hq hr hc hpr hqr).mp hw
+  · by_cases hj0 : j = 0
+    · subst j
+      exact hed1 r p hr4 (Nat.dvd_mul_right p _) (by simpa using h)
+    obtain ⟨t, ht⟩ := h
+    by_cases hj1 : j = 1
+    · subst j
+      have ht' : p + 2 = t * r := by simpa [mul_comm] using ht
+      have ht0 : 0 < t := by
+        apply Nat.pos_of_ne_zero
+        intro e
+        simp [e] at ht'
+      have htm : t % 4 = 1 := by
+        have hm := congrArg (fun n : ℕ => n % 4) ht'
+        change (p + 2) % 4 = (t * r) % 4 at hm
+        rw [Nat.mul_mod t r 4, hr4] at hm
+        omega
+      have hquot : (p + 2) / t = r := by rw [ht', Nat.mul_div_cancel_left _ ht0]
+      refine huk 2 t (by decide) ht0 ⟨r, ht'⟩ (by omega) (by rw [hquot, hr4]) ?_
+      rw [hquot]
+      exact Nat.mod_eq_zero_of_dvd (Dvd.dvd.mul_left (Nat.dvd_of_mod_eq_zero
+        (show (r + 1) % 8 = 0 by omega)) t)
+    · have ha : 4 * 2 ^ (j - 2) = 2 ^ j := by
+        rw [show (4 : ℕ) = 2 ^ 2 by decide, ← pow_add, Nat.add_sub_of_le (by omega : 2 ≤ j)]
+      have hjx : 2 ^ j ∣ 2 ^ k * q :=
+        (pow_dvd_pow 2 hj).trans (Nat.dvd_mul_right (2 ^ k) q)
+      have hpadd : 2 ^ j ∣ p + r := by
+        rw [← hx]
+        exact Dvd.dvd.mul_left hjx 4
+      have hre : r * (t + 1) = (p + r) + 2 ^ j := by rw [mul_add, ← ht, mul_one]; omega
+      have hdiv : 2 ^ j ∣ t + 1 := (hc.of_dvd_right hjx).symm.dvd_of_dvd_mul_left
+        (hre ▸ Nat.dvd_add hpadd (dvd_refl (2 ^ j)))
+      apply hshift (2 ^ (j - 2)) t (by positivity)
+      · rw [ha]
+        exact ⟨r, ht.trans (mul_comm r t)⟩
+      · rw [ha]
+        exact mod_eq_sub_one_of_succ_mod_eq_zero (by positivity) (Nat.mod_eq_zero_of_dvd hdiv)
+  · apply hed1 r (p * 2 ^ j) hr4 _ h
+    rw [hx']
+    exact Nat.mul_dvd_mul (dvd_refl p)
+      ((pow_dvd_pow 2 hj).trans (Nat.dvd_mul_right (2 ^ k) q))
+
 private theorem square_symbol_one {s n r : ℕ} (hs : n = s ^ 2) (hc : n.Coprime r) :
     jacobiSym (n : ℤ) r = 1 := by
   have hsn : s ∣ n := ⟨s, by rw [hs, pow_two]⟩
@@ -5660,6 +5715,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms exists_small_prime_nonresidue
 #print axioms exists_dyadic_nonresidue_offset
 #print axioms dyadic_nonresidue_weighted_iff
+#print axioms rigidPrime_no_dyadic_nonresidue_weighted
 #print axioms odd_square_no_primitive_pair
 #print axioms odd_square_coprime_offset_obstruction
 #print axioms square_obstructions_in_one_mod
