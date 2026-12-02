@@ -3891,6 +3891,107 @@ theorem ES_iff_weighted_short_offset_of_not_ED2 {p : ℕ} (hp : p.Prime)
   · rintro ⟨r, x, d, hr, hrp, hx, hd, hdx, hb⟩
     exact (ES_iff_short_offset_branches hp hp4).mpr ⟨r, x, d, hr, hrp, hx, hd, hdx, Or.inr hb⟩
 
+/-- A short factor of the quadratic `p^2 + 4*a*v^2`, in the class `-p`
+modulo `4*a*v`. The modulus and the quadratic depend on the same parameters. -/
+def WeightedQuadraticWitness (p : ℕ) : Prop :=
+  ∃ a v r : ℕ, 0 < a ∧ 1 < v ∧ 0 < r ∧ r < p ∧
+    r ∣ p ^ 2 + 4 * a * v ^ 2 ∧ 4 * a * v ∣ p + r
+
+private theorem quadratic_shift_modEq (p r n : ℕ) :
+    (p + r) ^ 2 + n ≡ p ^ 2 + n [MOD r] :=
+  ((Nat.add_modEq_right : p + r ≡ p [MOD r]).pow 2).add_right n
+
+/-- The quadratic criterion is equivalent to the weighted short-offset
+condition on the rigid branch. The condition `v > 1` drops exactly a case
+which would already give ED1. -/
+theorem rigid_weighted_short_iff_quadratic {p : ℕ} (hp : RigidPrime p) :
+    (∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ∣ x ^ 2 ∧ r ∣ 4 * d + 1) ↔ WeightedQuadraticWitness p := by
+  have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  constructor
+  · rintro ⟨r, x, d, hr, hrp, hx, hd, hdx, hrd⟩
+    have hx0 : 0 < x := by omega
+    obtain ⟨u, v, a, hu, hv, _, _, hxa, hda⟩ := square_divisor_normal_form hx0 hd hdx
+    have ha : 0 < a := Nat.pos_of_ne_zero fun e => by
+      rw [e, zero_mul, zero_mul] at hxa
+      omega
+    have hv1 : 1 < v := by
+      by_contra h
+      have he : v = 1 := by omega
+      have hsum : p * u + 1 + r * u = 4 * d + 1 := by
+        have hx' : 4 * (a * u) = p + r := by simpa [hxa, he] using hx
+        calc
+          _ = (p + r) * u + 1 := by ring
+          _ = _ := by rw [← hx', hda]; ring
+      have huX : u ∣ x := ⟨a * v, by rw [hxa]; ring⟩
+      have hx' : (p + r) / 4 = x := by omega
+      apply hp.2.2.2.2.1 r (p * u) (by omega) (by
+        rw [hx']
+        exact Nat.mul_dvd_mul (dvd_refl p) huX)
+      exact (Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)).mpr (hsum ▸ hrd)
+    have hb : 4 * a * v ∣ p + r := ⟨u, by rw [← hx, hxa]; ring⟩
+    have hprod : (p + r) ^ 2 + 4 * a * v ^ 2 = (4 * a * v ^ 2) * (4 * d + 1) := by
+      rw [← hx, hxa, hda]
+      ring
+    have hsum : r ∣ (p + r) ^ 2 + 4 * a * v ^ 2 := by
+      rw [hprod]
+      exact Dvd.dvd.mul_left hrd _
+    exact ⟨a, v, r, ha, hv1, hr, hrp,
+      Nat.modEq_zero_iff_dvd.mp ((quadratic_shift_modEq p r _).symm.trans hsum.modEq_zero_nat), hb⟩
+  · rintro ⟨a, v, r, ha, hv, hr, hrp, hq, ⟨u, hu⟩⟩
+    let x := a * u * v
+    let d := a * u ^ 2
+    have hx : 4 * x = p + r := by rw [hu]; dsimp [x]; ring
+    have hu0 : 0 < u := Nat.pos_of_ne_zero fun e => by
+      rw [e, mul_zero] at hu
+      omega
+    have hc : r.Coprime x :=
+      (offset_coprime hp.1 hp4 hr (by omega) hx).of_dvd_right (Nat.dvd_mul_left x p)
+    have haX : a ∣ x := ⟨u * v, by dsimp [x]; ring⟩
+    have hvX : v ∣ x := ⟨a * u, by dsimp [x]; ring⟩
+    have h4 : r.Coprime 4 := by
+      simpa only [show (2 : ℕ) ^ 2 = 4 by decide] using
+        (Nat.coprime_two_right.mpr (Nat.odd_iff.mpr (by omega : r % 2 = 1))).pow_right 2
+    have hc' : r.Coprime (4 * a * v ^ 2) :=
+      (h4.mul_right (hc.of_dvd_right haX)).mul_right ((hc.of_dvd_right hvX).pow_right 2)
+    have hsum : r ∣ (p + r) ^ 2 + 4 * a * v ^ 2 :=
+      Nat.modEq_zero_iff_dvd.mp ((quadratic_shift_modEq p r _).trans hq.modEq_zero_nat)
+    have hprod : (p + r) ^ 2 + 4 * a * v ^ 2 = (4 * a * v ^ 2) * (4 * d + 1) := by
+      rw [← hx]
+      dsimp [x, d]
+      ring
+    have hdsq : d ∣ x ^ 2 := ⟨a * v ^ 2, by dsimp [x, d]; ring⟩
+    exact ⟨r, x, d, hr, hrp, hx, by dsimp [d]; positivity, hdsq,
+      hc'.dvd_of_dvd_mul_left (hprod ▸ hsum)⟩
+
+/-- A short quadratic witness has a complementary factor strictly above
+`p`; both factors have the same residue modulo `4*a*v`. -/
+theorem weighted_quadratic_complement {p a v r : ℕ} (hp : p.Prime)
+    (ha : 0 < a) (hv : 0 < v) (hr : 0 < r) (hrp : r < p)
+    (hq : r ∣ p ^ 2 + 4 * a * v ^ 2) (hm : 4 * a * v ∣ p + r) :
+    ∃ R : ℕ, p < R ∧ r * R = p ^ 2 + 4 * a * v ^ 2 ∧
+      4 * a * v ∣ p + R ∧ 4 * a * v < 2 * p := by
+  obtain ⟨R, hR⟩ := hq
+  have hRp : p < R := by
+    by_contra h
+    have h1 := Nat.mul_le_mul_left r (show R ≤ p by omega)
+    have h2 := Nat.mul_lt_mul_of_pos_right hrp hp.pos
+    have h3 : 0 < 4 * a * v ^ 2 := by positivity
+    rw [← hR] at h1
+    rw [pow_two] at h1
+    omega
+  have hcrp : r.Coprime p := (Nat.coprime_of_lt_prime hr hrp hp).symm
+  have hcrsum : r.Coprime (p + r) := Nat.coprime_add_self_right.mpr hcrp
+  have hc : (4 * a * v).Coprime r := (hcrsum.of_dvd_right hm).symm
+  have he : r * (p + R) = p * (p + r) + (4 * a * v) * v := by
+    rw [mul_add, ← hR]
+    ring
+  refine ⟨R, hRp, hR.symm, hc.dvd_of_dvd_mul_left ?_, ?_⟩
+  · rw [he]
+    exact Nat.dvd_add (Dvd.dvd.mul_left hm p) (Nat.dvd_mul_right _ v)
+  · have hle := Nat.le_of_dvd (by omega : 0 < p + r) hm
+    omega
+
 /-- A weighted short-offset witness on the rigid branch must have a
 composite odd part in its first denominator. -/
 theorem rigid_weighted_composite_odd_part {p r x d : ℕ} (hp : RigidPrime p)
@@ -4979,6 +5080,24 @@ theorem erdos_242_iff_rigid_remaining_weighted_composite :
       exact (ES_iff_weighted_short_offset_of_not_ED2 hp.1 (hp4 hp) hED2).mpr
         ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv⟩
 
+/-- The remaining witness can be sought by factoring a quadratic rather
+than by enumerating the divisors of the offset-dependent `x^2`. -/
+theorem erdos_242_iff_rigid_remaining_weighted_quadratic :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360Merged →
+        120120 ≤ p → ¬ ED2Witness p → WeightedQuadraticWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_weighted_composite]
+  constructor
+  · intro h p hp hm hge hED2
+    obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv, _⟩ := h p hp hm hge hED2
+    exact (rigid_weighted_short_iff_quadratic hp).mp ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv⟩
+  · intro h p hp hm hge hED2
+    obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv⟩ :=
+      (rigid_weighted_short_iff_quadratic hp).mpr (h p hp hm hge hED2)
+    exact ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv,
+      rigid_weighted_composite_odd_part hp hr hrp hx hd hdx hdiv⟩
+
 /-- If a prime `a` satisfies `a ^ n ≡ 1 (mod r)`, the residues of divisors of `(a ^ k * b)^2`
 can be tested using only divisors of `b^2` and exponents below `n`, provided
 the power in the square reaches every exponent in that range. -/
@@ -5933,6 +6052,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_iff_weighted_short_offset_of_not_ED2
 #print axioms rigid_weighted_composite_odd_part
 #print axioms erdos_242_iff_rigid_remaining_weighted_composite
+#print axioms rigid_weighted_short_iff_quadratic
+#print axioms weighted_quadratic_complement
+#print axioms erdos_242_iff_rigid_remaining_weighted_quadratic
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
