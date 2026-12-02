@@ -3875,6 +3875,143 @@ theorem ED2Witness_of_unweighted_square {p r x d : ℕ} (hp : 0 < p)
       _ = _ := by rw [Nat.sub_add_cancel hpos]
   omega
 
+/-- Recover the short-offset coordinates before choosing which of the
+two unweighted factors to put on the squared side. -/
+private theorem ed2_unweighted_coordinates {p a u t : ℕ} (hp : 0 < p)
+    (ha : 0 < a) (hu : 0 < u) (ht : 0 < t)
+    (h : (4 * a * u * t - 1) ∣ p + 4 * a * u ^ 2) :
+    ∃ r v : ℕ, 0 < r ∧ 0 < v ∧ 4 * a * u * v = p + r ∧ r * t = u + v := by
+  obtain ⟨r, hr⟩ := h
+  have hr0 : 0 < r := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at hr; omega
+  have hpos : 1 ≤ 4 * a * u * t := Nat.succ_le_of_lt (by positivity)
+  have hsum : (4 * a * u) * (r * t) = (p + r) + 4 * a * u ^ 2 := by
+    calc
+      _ = (4 * a * u * t - 1 + 1) * r := by rw [Nat.sub_add_cancel hpos]; ring
+      _ = _ := by rw [Nat.add_mul, ← hr, one_mul]; ring
+  have hlt : u < r * t := by
+    apply Nat.lt_of_mul_lt_mul_left (a := 4 * a * u)
+    have he : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
+    omega
+  let v := r * t - u
+  have hv : 0 < v := by dsimp [v]; omega
+  have hrv : r * t = u + v := by dsimp [v]; omega
+  have hx : 4 * a * u * v = p + r := by
+    rw [hrv, Nat.mul_add] at hsum
+    have he : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
+    omega
+  exact ⟨r, v, hr0, hv, hx, hrv⟩
+
+/-- Swapping the unweighted factors if necessary bounds both ED2 moduli.
+The modulus `q = 4*a*u*t-1` need not be prime. -/
+theorem ED2Witness_short_moduli {p : ℕ} (hp : 3 < p) (hp4 : p % 4 = 1)
+    (h : ED2Witness p) : ∃ a u t v r q : ℕ,
+      0 < a ∧ 0 < u ∧ 0 < t ∧ u ≤ v ∧ 0 < r ∧ r < p ∧ 0 < q ∧ q < p ∧
+      4 * a * u * v = p + r ∧ r * t = u + v ∧ q + 1 = 4 * a * u * t ∧
+      q * r = p + 4 * a * u ^ 2 ∧ r * (q - 1) ≤ 2 * p := by
+  obtain ⟨a, u, t, ha, hu, ht, hd⟩ := h
+  obtain ⟨r, v, hr, hv, hx, hrt⟩ := ed2_unweighted_coordinates (by omega) ha hu ht hd
+  have hnorm {b c : ℕ} (hb : 0 < b) (hbc : b ≤ c)
+      (hxb : 4 * a * b * c = p + r) (hs : r * t = b + c) :
+      ∃ q : ℕ, r < p ∧ 0 < q ∧ q < p ∧ q + 1 = 4 * a * b * t ∧
+        q * r = p + 4 * a * b ^ 2 ∧ r * (q - 1) ≤ 2 * p := by
+    let q := 4 * a * b * t - 1
+    have h4 : 4 ≤ 4 * a * b * t := by
+      have hpos : 1 ≤ a * b * t := Nat.succ_le_of_lt (by positivity)
+      have hh := Nat.mul_le_mul_left 4 hpos
+      simpa only [one_mul, mul_assoc, mul_one] using hh
+    have hq : q + 1 = 4 * a * b * t := by dsimp [q]; omega
+    have hq3 : 3 ≤ q := by omega
+    have hr4 : r % 4 = 3 := by
+      have hz : (p + r) % 4 = 0 := Nat.mod_eq_zero_of_dvd ⟨a * b * c, by rw [← hxb]; ring⟩
+      omega
+    have hr3 : 3 ≤ r := by omega
+    have hqr : q * r = p + 4 * a * b ^ 2 := by
+      have hsum : (q + 1) * r = (p + r) + 4 * a * b ^ 2 := by
+        calc
+          _ = (4 * a * b) * (r * t) := by rw [hq]; ring
+          _ = _ := by rw [hs, ← hxb]; ring
+      rw [Nat.add_mul, one_mul] at hsum
+      omega
+    have hle : 4 * a * b ^ 2 ≤ p + r := by
+      rw [← hxb, pow_two, ← mul_assoc]
+      exact Nat.mul_le_mul_left (4 * a * b) hbc
+    have hpred : r * (q - 1) + r = q * r := by
+      calc
+        _ = r * (q - 1 + 1) := by rw [Nat.mul_add, mul_one]
+        _ = _ := by rw [Nat.sub_add_cancel (by omega : 1 ≤ q), Nat.mul_comm]
+    have hs' : r * (q - 1) ≤ 2 * p := by omega
+    have hrl := Nat.mul_le_mul_left r (by omega : 2 ≤ q - 1)
+    have hql := Nat.mul_le_mul_right (q - 1) hr3
+    exact ⟨q, by omega, by omega, by omega, hq, hqr, hs'⟩
+  rcases le_total u v with huv | hvu
+  · obtain ⟨q, hrp, hq, hqp, hqq, hqr, hbound⟩ := hnorm hu huv hx hrt
+    exact ⟨a, u, t, v, r, q, ha, hu, ht, huv, hr, hrp, hq, hqp, hx, hrt, hqq, hqr, hbound⟩
+  · have hxe : 4 * a * v * u = p + r := by rw [← hx]; ring
+    have hre : r * t = v + u := by rw [hrt, add_comm]
+    obtain ⟨q, hrp, hq, hqp, hqq, hqr, hbound⟩ := hnorm hv hvu hxe hre
+    exact ⟨a, v, t, u, r, q, ha, hv, ht, hvu, hr, hrp, hq, hqp, hxe, hre, hqq, hqr, hbound⟩
+
+def SmallOffsetED2 (p : ℕ) : Prop :=
+  ∃ r x d : ℕ, 0 < r ∧ r < p ∧ r * (r - 1) ≤ 2 * p ∧ 4 * x = p + r ∧
+    0 < d ∧ d ∣ x ^ 2 ∧ r ∣ x + d
+
+def SmallDualED2 (p : ℕ) : Prop :=
+  ∃ q h u t : ℕ, 0 < q ∧ q < p ∧ q * (q - 1) ≤ 2 * p ∧ 4 * h = q + 1 ∧
+    0 < u ∧ 0 < t ∧ u * t ∣ h ∧ q ∣ p * t + u
+
+private theorem ED2Witness_of_smallDual {p : ℕ} (h : SmallDualED2 p) : ED2Witness p := by
+  obtain ⟨q, h, u, t, hq, _, _, hh, hu, ht, ⟨a, ha⟩, hd⟩ := h
+  have ha0 : 0 < a := Nat.pos_of_ne_zero fun e => by rw [ha, e, mul_zero, mul_zero] at hh; omega
+  have he : 4 * a * u * t = q + 1 := by rw [← hh, ha]; ring
+  have hqt : q.Coprime t :=
+    (Nat.coprime_add_self_right.mpr (Nat.coprime_one_right q)).of_dvd_right
+      (by rw [add_comm, ← he]; exact Nat.dvd_mul_left t _)
+  have hsum : t * (p + 4 * a * u ^ 2) = (p * t + u) + q * u := by
+    calc
+      _ = p * t + (4 * a * u * t) * u := by ring
+      _ = _ := by rw [he]; ring
+  have hdvd : q ∣ p + 4 * a * u ^ 2 := hqt.dvd_of_dvd_mul_left
+    (by rw [hsum]; exact Nat.dvd_add hd (Nat.dvd_mul_right q u))
+  have hq' : 4 * a * u * t - 1 = q := by omega
+  exact ⟨a, u, t, ha0, hu, ht, by rwa [hq']⟩
+
+/-- The unbounded ED2 clause is completely searchable from one of two
+moduli with a square-root bound. -/
+theorem ed2_iff_small_side {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ED2Witness p ↔ SmallOffsetED2 p ∨ SmallDualED2 p := by
+  have hp3 : 3 < p := by have := hp.two_le; omega
+  constructor
+  · intro h
+    obtain ⟨a, u, t, v, r, q, ha, hu, ht, huv, hr, hrp, hq, hqp, hx, hs, hqq, hqr, hb⟩ :=
+      ED2Witness_short_moduli hp3 hp4 h
+    by_cases hrq : r ≤ q
+    · left
+      let x := a * u * v
+      let d := a * u ^ 2
+      have hdx : d ∣ x ^ 2 := ⟨a * v ^ 2, by dsimp [d, x]; ring⟩
+      have he : x + d = r * ((a * u) * t) := by
+        calc
+          _ = (a * u) * (u + v) := by dsimp [x, d]; ring
+          _ = (a * u) * (r * t) := by rw [hs]
+          _ = _ := by ring
+      refine ⟨r, x, d, hr, hrp, (Nat.mul_le_mul_left r (show r - 1 ≤ q - 1 by omega)).trans hb,
+        by simpa [x, mul_assoc] using hx, by dsimp [d]; positivity, hdx, ⟨_, he⟩⟩
+    · right
+      have hsum : (p * t + u) + q * u = q * (r * t) := by
+        calc
+          _ = p * t + (q + 1) * u := by ring
+          _ = p * t + (4 * a * u * t) * u := by rw [hqq]
+          _ = (p + 4 * a * u ^ 2) * t := by ring
+          _ = _ := by rw [← hqr]; ring
+      have hdiv : q ∣ p * t + u := (Nat.dvd_add_iff_left (Nat.dvd_mul_right q u)).mpr ⟨_, hsum⟩
+      exact ⟨q, a * u * t, u, t, hq, hqp,
+        (Nat.mul_le_mul_right (q - 1) (show q ≤ r by omega)).trans hb,
+        by rw [hqq]; ring, hu, ht, ⟨a, by ring⟩, hdiv⟩
+  · rintro (⟨r, x, d, hr, hrp, _, hx, hd, hdx, hdiv⟩ | he)
+    · exact ED2Witness_of_unweighted_square hp.pos hr hx
+        ((offset_coprime hp hp4 hr (by omega) hx).of_dvd_right (Nat.dvd_mul_left x p)) hd hdx hdiv
+    · exact ED2Witness_of_smallDual he
+
 /-- Removing the full ED2 family leaves only the weighted short-offset
 condition, which does not require circumscribing a finite parameter box. -/
 theorem ES_iff_weighted_short_offset_of_not_ED2 {p : ℕ} (hp : p.Prime)
@@ -6899,6 +7036,23 @@ theorem erdos_242_iff_rigid_remaining_mod17_and19_short_side :
   · intro h p hp hm hge hED hUO
     exact properWeightedModulator_of_shortSide (h p hp hm hge hED hUO)
 
+/-- The exact remaining obligation with both the ED2 exclusion and the
+weighted witness stated in short-side coordinates. -/
+theorem erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ WeightedUOne p →
+        ShortSideWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19_short_side]
+  have hp4 {p : ℕ} (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  constructor
+  · intro h p hp hm hge he hu
+    exact h p hp hm hge (fun hd => he ((ed2_iff_small_side hp.1 (hp4 hp)).mp hd)) hu
+  · intro h p hp hm hge he hu
+    exact h p hp hm hge (fun hd => he ((ed2_iff_small_side hp.1 (hp4 hp)).mpr hd)) hu
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -7005,6 +7159,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_429241_via_odd_order
 #print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
 #print axioms ED2Witness_of_unweighted_square
+#print axioms ED2Witness_short_moduli
+#print axioms ed2_iff_small_side
 #print axioms ES_iff_weighted_short_offset_of_not_ED2
 #print axioms rigid_weighted_composite_odd_part
 #print axioms erdos_242_iff_rigid_remaining_weighted_composite
@@ -7047,6 +7203,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms weighted_short_no_square_predecessor
 #print axioms shortSideWeightedModulator_of_rigid_ES
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_short_side
+#print axioms erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
