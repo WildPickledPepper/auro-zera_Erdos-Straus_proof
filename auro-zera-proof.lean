@@ -6069,19 +6069,45 @@ theorem card_bound_of_disjoint_odd_translate {G : Type*} [Group G] [Fintype G]
       Nat.add_le_add_left hhole _
     _ = n * Fintype.card G := by rw [← hsum, Nat.mul_add, Nat.add_comm]
 
-/-- A weighted witness is forced once divisor residues exceed the odd-period
-packing bound. The modulus need not be prime. -/
-theorem ES_of_odd_order_divisor_count {p r x n : ℕ} [NeZero r] (hp : 0 < p) (hr : 0 < r)
-    (hx : 4 * x = p + r) (hn : n % 2 = 1)
-    (g : (ZMod r)ˣ) (hg : (g : ZMod r) = -(p : ZMod r)) (hpow : g ^ n = 1)
+/-- At half occupancy, a disjoint translate would force alternating
+membership along every orbit. Two occupied points at odd distance rule it out. -/
+theorem not_disjoint_translate_of_half_and_odd_gap {G : Type*} [Group G] [Fintype G]
+    [DecidableEq G] (S : Finset G) (g : G) {n : ℕ} (hn : n % 2 = 1)
+    (hS : Fintype.card G ≤ 2 * S.card) {a : G} (ha : a ∈ S)
+    (hb : g ^ n * a ∈ S) :
+    ¬ Disjoint S (S.map (Equiv.mulLeft g).toEmbedding) := by
+  intro hd
+  let B := S.map (Equiv.mulLeft g).toEmbedding
+  have hcover : S ∪ B = Finset.univ := by
+    apply Finset.eq_of_subset_of_card_le (Finset.subset_univ _)
+    rw [Finset.card_univ, Finset.card_union_of_disjoint hd, Finset.card_map, ← two_mul]
+    exact hS
+  have hstep (k : ℕ) : g ^ (k + 1) * a ∈ S ↔ g ^ k * a ∉ S := by
+    have hm : g ^ (k + 1) * a ∈ B ↔ g ^ k * a ∈ S := by
+      rw [pow_succ', mul_assoc]
+      dsimp only [B]
+      rw [Finset.mem_map_equiv]
+      simp
+    constructor
+    · intro h₁ h₂
+      exact (Finset.disjoint_left.mp hd) h₁ (hm.mpr h₂)
+    · intro h₁
+      have hh : g ^ (k + 1) * a ∈ S ∪ B := by rw [hcover]; exact Finset.mem_univ _
+      exact (Finset.mem_union.mp hh).resolve_right (fun h₂ => h₁ (hm.mp h₂))
+  have hparity (k : ℕ) : g ^ k * a ∈ S ↔ k % 2 = 0 := by
+    induction k with
+    | zero => simp [ha]
+    | succ k ih =>
+      rw [hstep, ih]
+      omega
+  exact (by omega : ¬ n % 2 = 0) ((hparity n).mp hb)
+
+private theorem ES_of_lifted_weighted_translate {p r x : ℕ} (hp : 0 < p) (hr : 0 < r)
+    (hx : 4 * x = p + r) (g : (ZMod r)ˣ) (hg : (g : ZMod r) = -(p : ZMod r))
     (S : Finset (ZMod r)ˣ)
-    (hcount : n * Fintype.card (ZMod r)ˣ <
-      n * (2 * S.card) + Fintype.card (ZMod r)ˣ)
-    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r)) :
-    ES p := by
+    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r))
+    (hnd : ¬ Disjoint S (S.map (Equiv.mulLeft g).toEmbedding)) : ES p := by
   classical
-  have hnd : ¬ Disjoint S (S.map (Equiv.mulLeft g).toEmbedding) :=
-    fun h => (not_le_of_gt hcount) (card_bound_of_disjoint_odd_translate S g hn hpow h)
   obtain ⟨b, hb, hb'⟩ := Finset.not_disjoint_iff.mp hnd
   obtain ⟨a, ha, hab⟩ := Finset.mem_map.mp hb'
   obtain ⟨e, he, hex, hez⟩ := hlift a ha
@@ -6095,6 +6121,57 @@ theorem ES_of_odd_order_divisor_count {p r x n : ℕ} [NeZero r] (hp : 0 < p) (h
       add_neg_cancel]
   exact es_divisor_pair p r x (p * e) f hp hr hx (Nat.mul_pos hp he) hf
     (Nat.mul_dvd_mul (dvd_refl p) hex) (Dvd.dvd.mul_left hfx p) hdiv
+
+/-- Half the unit residues suffice when two attained residues have an
+odd separation along multiplication by `-p`. -/
+theorem ES_of_half_divisor_count_of_odd_gap {p r x n : ℕ} [NeZero r] (hp : 0 < p)
+    (hr : 0 < r) (hx : 4 * x = p + r) (hn : n % 2 = 1)
+    (g : (ZMod r)ˣ) (hg : (g : ZMod r) = -(p : ZMod r))
+    (S : Finset (ZMod r)ˣ) (hcount : Fintype.card (ZMod r)ˣ ≤ 2 * S.card)
+    {a : (ZMod r)ˣ} (ha : a ∈ S) (hb : g ^ n * a ∈ S)
+    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r)) :
+    ES p :=
+  ES_of_lifted_weighted_translate hp hr hx g hg S hlift
+    (not_disjoint_translate_of_half_and_odd_gap S g hn hcount ha hb)
+
+/-- A weighted witness is forced once divisor residues exceed the odd-period
+packing bound. The modulus need not be prime. -/
+theorem ES_of_odd_order_divisor_count {p r x n : ℕ} [NeZero r] (hp : 0 < p) (hr : 0 < r)
+    (hx : 4 * x = p + r) (hn : n % 2 = 1)
+    (g : (ZMod r)ˣ) (hg : (g : ZMod r) = -(p : ZMod r)) (hpow : g ^ n = 1)
+    (S : Finset (ZMod r)ˣ)
+    (hcount : n * Fintype.card (ZMod r)ˣ <
+      n * (2 * S.card) + Fintype.card (ZMod r)ˣ)
+    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r)) :
+    ES p := by
+  exact ES_of_lifted_weighted_translate hp hr hx g hg S hlift
+    (fun h => (not_le_of_gt hcount) (card_bound_of_disjoint_odd_translate S g hn hpow h))
+
+/-- Five divisor residues at offset eleven already suffice. The residues
+of 1 and 13 are separated by three powers of `-p`. -/
+theorem ES_146161_via_half_and_odd_gap : ES 146161 := by
+  letI : Fact (Nat.Prime 11) := ⟨by decide⟩
+  let g := ZMod.unitOfCoprime (n := 11) 7 (by decide)
+  let u₁ := ZMod.unitOfCoprime (n := 11) 1 (by decide)
+  let u₂ := ZMod.unitOfCoprime (n := 11) 13 (by decide)
+  let u₃ := ZMod.unitOfCoprime (n := 11) 3 (by decide)
+  let u₄ := ZMod.unitOfCoprime (n := 11) 12181 (by decide)
+  let u₅ := ZMod.unitOfCoprime (n := 11) 39 (by decide)
+  let S : Finset (ZMod 11)ˣ := {u₁, u₂, u₃, u₄, u₅}
+  apply ES_of_half_divisor_count_of_odd_gap (r := 11) (x := 36543) (n := 3) (a := u₁)
+    (by decide) (by decide) (by decide) (by decide) g (by decide) S
+  · rw [ZMod.card_units]
+    decide
+  · decide
+  · decide
+  · intro a ha
+    simp only [S, Finset.mem_insert, Finset.mem_singleton] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl
+    · exact ⟨1, by decide, by decide, rfl⟩
+    · exact ⟨13, by decide, by decide, rfl⟩
+    · exact ⟨3, by decide, by decide, rfl⟩
+    · exact ⟨12181, by decide, by decide, rfl⟩
+    · exact ⟨39, by decide, by decide, rfl⟩
 
 /-- Eight divisor residues suffice at offset `19`, below the strict-majority
 threshold of ten, since `-429241` has period three. -/
@@ -7226,6 +7303,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_5174401_via_mersenne_offset
 #print axioms mersenne_offset31_misses_131041
 #print axioms card_bound_of_disjoint_odd_translate
+#print axioms not_disjoint_translate_of_half_and_odd_gap
+#print axioms ES_of_half_divisor_count_of_odd_gap
+#print axioms ES_146161_via_half_and_odd_gap
 #print axioms ES_of_odd_order_divisor_count
 #print axioms ES_429241_via_odd_order
 #print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
