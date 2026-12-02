@@ -3992,6 +3992,85 @@ theorem weighted_quadratic_complement {p a v r : ℕ} (hp : p.Prime)
   · have hle := Nat.le_of_dvd (by omega : 0 < p + r) hm
     omega
 
+/-- A quadratic witness requires a prime in the coefficient on which
+`p` has character `-1`. This prime also bounds the size of the perturbation
+of `p^2` in the quadratic. -/
+theorem weighted_quadratic_nonresidue_bound {p a v r : ℕ} (hp : p.Prime)
+    (hp8 : p % 8 = 1) (ha : 0 < a) (hv : 0 < v) (hr : 0 < r) (hrp : r < p)
+    (hq : r ∣ p ^ 2 + 4 * a * v ^ 2) (hm : 4 * a * v ∣ p + r) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1 ∧
+      q * (4 * a * v ^ 2) < p ^ 2 := by
+  obtain ⟨u, hu⟩ := hm
+  let x := a * v * u
+  have hx : 4 * x = p + r := by rw [hu]; dsimp [x]; ring
+  have hr4 : r % 4 = 3 := by omega
+  have hro : Odd r := Nat.odd_iff.mpr (by omega)
+  have hcrp := (Nat.coprime_of_lt_prime hr hrp hp).symm
+  have hcrsum := Nat.coprime_add_self_right.mpr hcrp
+  have hvm : v ∣ 4 * a * v := Nat.dvd_mul_left v _
+  have hcrv := hcrsum.of_dvd_right (hvm.trans (show 4 * a * v ∣ p + r from ⟨u, hu⟩))
+  have h4 : jacobiSym 4 r = 1 :=
+    square_symbol_one (s := 2) (by decide) ((Nat.coprime_two_left.mpr hro).pow_left 2)
+  have hpsq : jacobiSym ((p : ℤ) ^ 2) r = 1 := by
+    apply jacobiSym.sq_one'
+    rw [Int.gcd_natCast_natCast]
+    exact hcrp.symm.gcd_eq_one
+  have hvsq : jacobiSym ((v : ℤ) ^ 2) r = 1 := by
+    apply jacobiSym.sq_one'
+    rw [Int.gcd_natCast_natCast]
+    exact hcrv.symm.gcd_eq_one
+  have hmod : -((4 : ℤ) * a * (v : ℤ) ^ 2) ≡ (p : ℤ) ^ 2 [ZMOD (r : ℤ)] := by
+    obtain ⟨w, hw⟩ := hq
+    have he : (p : ℤ) ^ 2 + 4 * a * (v : ℤ) ^ 2 = (r : ℤ) * w := by exact_mod_cast hw
+    exact Int.modEq_iff_dvd.mpr ⟨(w : ℤ), by linarith⟩
+  have hneg := jacobiSym.mod_left' hmod
+  rw [jacobiSym.neg _ hro, jacobiSym.mul_left, jacobiSym.mul_left, hpsq, hvsq,
+    h4, ZMod.χ₄_nat_eq_if_mod_four, hr4] at hneg
+  have hchar : jacobiSym (a : ℤ) r = -1 := by
+    simp [Nat.odd_iff.mp hro] at hneg
+    linarith
+  have haX : a ∣ x := ⟨v * u, by dsimp [x]; ring⟩
+  have hpa : jacobiSym (p : ℤ) a = -1 :=
+    (jacobi_cofactor_transport hp8 hr4 hx ha haX).symm.trans hchar
+  obtain ⟨q, hqp, hqa, hqc⟩ := jacobiSym.eq_neg_one_at_prime_divisor_of_eq_neg_one hpa
+  have hmle : 4 * a * v ≤ p + r := Nat.le_of_dvd (by omega) ⟨u, hu⟩
+  have hmle' : 2 * (2 * a * v) ≤ p + r := by
+    calc
+      _ = 4 * a * v := by ring
+      _ ≤ _ := hmle
+  have hav : 2 * a * v < p := by omega
+  have hb : a * (4 * a * v ^ 2) < p ^ 2 := by
+    calc
+      _ = (2 * a * v) ^ 2 := by ring
+      _ < _ := by
+        rw [pow_two, pow_two]
+        exact Nat.mul_lt_mul_of_lt_of_le hav hav.le hp.pos
+  exact ⟨q, hqp, hqa, hqc,
+    (Nat.mul_le_mul_right _ (Nat.le_of_dvd ha hqa)).trans_lt hb⟩
+
+/-- Even with free `v` and `r`, bounding the prime factors of `a` cannot
+give a universal construction in the class `1 mod 840`. -/
+theorem hard_primes_force_large_weighted_quadratic_coefficient_prime (B N : ℕ) :
+    ∃ p : ℕ, p.Prime ∧ N < p ∧ p % 840 = 1 ∧
+      ∀ a v r : ℕ, 0 < a → 0 < v → 0 < r → r < p →
+        r ∣ p ^ 2 + 4 * a * v ^ 2 → 4 * a * v ∣ p + r →
+        ∃ q : ℕ, B < q ∧ q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1 := by
+  let M := 840 * Nat.factorial B
+  have hM : M ≠ 0 := (Nat.mul_pos (by decide) (Nat.factorial_pos _)).ne'
+  obtain ⟨p, hp, hpn, hmod⟩ := Nat.exists_prime_gt_modEq_one N hM
+  have hp840 : p % 840 = 1 := hmod.of_dvd (show 840 ∣ M from Nat.dvd_mul_right _ _)
+  refine ⟨p, hp, hpn, hp840, ?_⟩
+  intro a v r ha hv hr hrp hd hm
+  obtain ⟨q, hqp, hqa, hqc, _⟩ :=
+    weighted_quadratic_nonresidue_bound hp (by omega) ha hv hr hrp hd hm
+  refine ⟨q, ?_, hqp, hqa, hqc⟩
+  by_contra hb
+  have hqM : q ∣ M := (Nat.dvd_factorial hqp.pos (by omega)).trans (Nat.dvd_mul_left _ _)
+  have hqmod : (p : ℤ) ≡ 1 [ZMOD (q : ℤ)] :=
+    Int.natCast_modEq_iff.mpr (hmod.of_dvd hqM)
+  rw [jacobiSym.mod_left' hqmod, jacobiSym.one_left] at hqc
+  norm_num at hqc
+
 /-- A weighted short-offset witness on the rigid branch must have a
 composite odd part in its first denominator. -/
 theorem rigid_weighted_composite_odd_part {p r x d : ℕ} (hp : RigidPrime p)
@@ -6054,6 +6133,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_weighted_composite
 #print axioms rigid_weighted_short_iff_quadratic
 #print axioms weighted_quadratic_complement
+#print axioms weighted_quadratic_nonresidue_bound
+#print axioms hard_primes_force_large_weighted_quadratic_coefficient_prime
 #print axioms erdos_242_iff_rigid_remaining_weighted_quadratic
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
