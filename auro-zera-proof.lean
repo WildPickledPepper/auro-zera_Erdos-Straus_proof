@@ -4638,6 +4638,129 @@ theorem mersenne_offset31_misses_131041 :
   subst c
   interval_cases j <;> norm_num at hbr
 
+/-- If `g^n = 1` for odd `n`, disjointness of `S` and `gS` leaves a gap on
+each orbit. The `n` translates of the gaps cover the group. -/
+theorem card_bound_of_disjoint_odd_translate {G : Type*} [Group G] [Fintype G]
+    [DecidableEq G] (S : Finset G) (g : G) {n : ℕ} (hn : n % 2 = 1)
+    (hg : g ^ n = 1) (hd : Disjoint S (S.map (Equiv.mulLeft g).toEmbedding)) :
+    n * (2 * S.card) + Fintype.card G ≤ n * Fintype.card G := by
+  let B := S.map (Equiv.mulLeft g).toEmbedding
+  let T : Finset G := Finset.univ \ (S ∪ B)
+  let F (k : ℕ) : Finset G := T.map (Equiv.mulLeft (g ^ k)).symm.toEmbedding
+  have hcover : (Finset.univ : Finset G) ⊆ (Finset.range n).biUnion F := by
+    intro a _
+    by_contra ha
+    have hfill (k : ℕ) (hk : k < n) : g ^ k * a ∈ S ∪ B := by
+      by_contra h
+      have ht : g ^ k * a ∈ T := Finset.mem_sdiff.mpr ⟨Finset.mem_univ _, h⟩
+      apply ha
+      refine Finset.mem_biUnion.mpr ⟨k, Finset.mem_range.mpr hk, ?_⟩
+      exact Finset.mem_map_equiv.mpr ht
+    have hstep (k : ℕ) (hk : k < n) :
+        g ^ (k + 1) * a ∈ S ↔ g ^ k * a ∉ S := by
+      have hb : g ^ (k + 1) * a ∈ B ↔ g ^ k * a ∈ S := by
+        rw [pow_succ', mul_assoc]
+        dsimp only [B]
+        rw [Finset.mem_map_equiv]
+        simp
+      have hsu : g ^ (k + 1) * a ∈ S ∪ B := by
+        by_cases hlt : k + 1 < n
+        · exact hfill _ hlt
+        · rw [show k + 1 = n by omega, hg, one_mul]
+          simpa using hfill 0 (by omega)
+      constructor
+      · intro hs hkS
+        exact (Finset.disjoint_left.mp hd) hs (hb.mpr hkS)
+      · intro hkS
+        exact (Finset.mem_union.mp hsu).resolve_right (fun h => hkS (hb.mp h))
+    have halt (k : ℕ) (hk : k ≤ n) :
+        g ^ k * a ∈ S ↔ (if k % 2 = 0 then a ∈ S else a ∉ S) := by
+      induction k with
+      | zero => simp
+      | succ k ih =>
+        rw [hstep k (by omega), ih (by omega)]
+        by_cases h : k % 2 = 0
+        · have h' : (k + 1) % 2 ≠ 0 := by omega
+          simp [h, h']
+        · have h' : (k + 1) % 2 = 0 := by omega
+          simp [h, h']
+    have h := halt n (le_refl n)
+    rw [hg, one_mul, hn] at h
+    simp only [one_ne_zero, if_false] at h
+    exact (fun hS : a ∈ S => h.mp hS hS) (h.mpr (fun hS => h.mp hS hS))
+  have hhole : Fintype.card G ≤ n * T.card := by
+    calc
+      Fintype.card G = (Finset.univ : Finset G).card := Finset.card_univ.symm
+      _ ≤ ((Finset.range n).biUnion F).card := Finset.card_le_card hcover
+      _ ≤ n * T.card := by
+        simpa using Finset.card_biUnion_le_card_mul (Finset.range n) F T.card
+          (fun k _ => by dsimp only [F]; rw [Finset.card_map])
+  have hsum : T.card + 2 * S.card = Fintype.card G := by
+    have h := Finset.card_sdiff_add_card_eq_card (s := S ∪ B) (Finset.subset_univ _)
+    simpa only [T, B, Finset.card_union_of_disjoint hd, Finset.card_map,
+      two_mul, Finset.card_univ] using h
+  calc
+    n * (2 * S.card) + Fintype.card G ≤ n * (2 * S.card) + n * T.card :=
+      Nat.add_le_add_left hhole _
+    _ = n * Fintype.card G := by rw [← hsum, Nat.mul_add, Nat.add_comm]
+
+/-- A weighted witness is forced once divisor residues exceed the odd-period
+packing bound. The modulus need not be prime. -/
+theorem ES_of_odd_order_divisor_count {p r x n : ℕ} [NeZero r] (hp : 0 < p) (hr : 0 < r)
+    (hx : 4 * x = p + r) (hn : n % 2 = 1)
+    (g : (ZMod r)ˣ) (hg : (g : ZMod r) = -(p : ZMod r)) (hpow : g ^ n = 1)
+    (S : Finset (ZMod r)ˣ)
+    (hcount : n * Fintype.card (ZMod r)ˣ <
+      n * (2 * S.card) + Fintype.card (ZMod r)ˣ)
+    (hlift : ∀ a ∈ S, ∃ d : ℕ, 0 < d ∧ d ∣ x ∧ (d : ZMod r) = (a : ZMod r)) :
+    ES p := by
+  classical
+  have hnd : ¬ Disjoint S (S.map (Equiv.mulLeft g).toEmbedding) :=
+    fun h => (not_le_of_gt hcount) (card_bound_of_disjoint_odd_translate S g hn hpow h)
+  obtain ⟨b, hb, hb'⟩ := Finset.not_disjoint_iff.mp hnd
+  obtain ⟨a, ha, hab⟩ := Finset.mem_map.mp hb'
+  obtain ⟨e, he, hex, hez⟩ := hlift a ha
+  obtain ⟨f, hf, hfx, hfz⟩ := hlift b hb
+  have hab' : g * a = b := hab
+  have heq : ((g * a : (ZMod r)ˣ) : ZMod r) = (b : ZMod r) :=
+    congrArg (fun u : (ZMod r)ˣ => (u : ZMod r)) hab'
+  have hdiv : r ∣ p * e + f := by
+    apply (ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mp
+    rw [Nat.cast_add, Nat.cast_mul, hez, hfz, ← heq, Units.val_mul, hg, neg_mul,
+      add_neg_cancel]
+  exact es_divisor_pair p r x (p * e) f hp hr hx (Nat.mul_pos hp he) hf
+    (Nat.mul_dvd_mul (dvd_refl p) hex) (Dvd.dvd.mul_left hfx p) hdiv
+
+/-- Eight divisor residues suffice at offset `19`, below the strict-majority
+threshold of ten, since `-429241` has period three. -/
+theorem ES_429241_via_odd_order : ES 429241 := by
+  letI : Fact (Nat.Prime 19) := ⟨by decide⟩
+  let g := ZMod.unitOfCoprime (n := 19) 7 (by decide)
+  let u₁ := ZMod.unitOfCoprime (n := 19) 1 (by decide)
+  let u₂ := ZMod.unitOfCoprime (n := 19) 107315 (by decide)
+  let u₃ := ZMod.unitOfCoprime (n := 19) 5 (by decide)
+  let u₄ := ZMod.unitOfCoprime (n := 19) 65 (by decide)
+  let u₅ := ZMod.unitOfCoprime (n := 19) 845 (by decide)
+  let u₆ := ZMod.unitOfCoprime (n := 19) 21463 (by decide)
+  let u₇ := ZMod.unitOfCoprime (n := 19) 13 (by decide)
+  let u₈ := ZMod.unitOfCoprime (n := 19) 169 (by decide)
+  let S : Finset (ZMod 19)ˣ := {u₁, u₂, u₃, u₄, u₅, u₆, u₇, u₈}
+  apply ES_of_odd_order_divisor_count (r := 19) (x := 107315) (n := 3)
+    (by decide) (by decide) (by decide) (by decide) g (by decide) (by decide) S
+  · rw [ZMod.card_units]
+    decide
+  · intro a ha
+    simp only [S, Finset.mem_insert, Finset.mem_singleton] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact ⟨1, by decide, by decide, rfl⟩
+    · exact ⟨107315, by decide, by decide, rfl⟩
+    · exact ⟨5, by decide, by decide, rfl⟩
+    · exact ⟨65, by decide, by decide, rfl⟩
+    · exact ⟨845, by decide, by decide, rfl⟩
+    · exact ⟨21463, by decide, by decide, rfl⟩
+    · exact ⟨13, by decide, by decide, rfl⟩
+    · exact ⟨169, by decide, by decide, rfl⟩
+
 /-- A strict majority of a finite group is a multiplicative basis of order two. -/
 private theorem majority_products {G : Type*} [Group G] [Fintype G] [DecidableEq G]
     (S : Finset G) (hS : Fintype.card G < 2 * S.card) (z : G) :
@@ -5355,6 +5478,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_of_mersenne_offset
 #print axioms ES_5174401_via_mersenne_offset
 #print axioms mersenne_offset31_misses_131041
+#print axioms card_bound_of_disjoint_odd_translate
+#print axioms ES_of_odd_order_divisor_count
+#print axioms ES_429241_via_odd_order
 #print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
