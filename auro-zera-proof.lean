@@ -5584,6 +5584,71 @@ theorem erdos_242_iff_rigid_remaining_weighted_perturbation :
     exact (rigid_weighted_short_iff_quadratic hp).mp
       ((rigid_weighted_short_iff_perturbation hp).mpr (h p hp hm hge hED2))
 
+private def extra17Rules : List ResidueRule :=
+  [.weighted 17 1 23 45, .weighted 17 2 39 97, .weighted 85 1 31 309,
+   .unweighted 3 2 119 39, .unweighted 2 5 119 57, .unweighted 2 3 119 58,
+   .unweighted 5 2 119 71, .unweighted 5 1 119 95, .unweighted 10 1 119 107,
+   .unweighted 1 10 119 109, .unweighted 1 5 119 114]
+
+private theorem extra17Rules_checked :
+    extra17Rules.all (fun w => w.valid && decide (w.period ∣ 6126120)) = true := by decide
+
+/-- The extra cases at modulus `17 * 360360`. Most use the original
+dual-divisor rules; the other three have constant divisor pairs. -/
+def mod17LiftMatches (c : ℕ) : Bool :=
+  extra17Rules.any (ResidueRule.matches c) ||
+    (c % 68 == 65 || (c % 136 == 129 || c % 340 == 329))
+
+private theorem es_of_mod17LiftMatches {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : mod17LiftMatches (p % 6126120) = true) : ES p := by
+  simp only [mod17LiftMatches, Bool.or_eq_true] at h
+  rcases h with he | he | he | he
+  · exact es_of_checked_rule hp hp4 extra17Rules_checked he
+  · have hm : p % 68 = 65 := by
+      simpa only [Nat.mod_mod_of_dvd _ (by decide : 68 ∣ 6126120)] using beq_iff_eq.mp he
+    apply es_of_constant_pair (r := 3) (u := 1) (v := 17) hp.pos
+      (by decide) (by decide) (by decide) (by decide)
+    apply Nat.dvd_of_mod_eq_zero
+    change (p + 3) % 68 = 0
+    rw [← Nat.mod_add_mod, hm]
+  · have hm : p % 136 = 129 := by
+      simpa only [Nat.mod_mod_of_dvd _ (by decide : 136 ∣ 6126120)] using beq_iff_eq.mp he
+    apply es_of_constant_pair (r := 7) (u := 1) (v := 34) hp.pos
+      (by decide) (by decide) (by decide) (by decide)
+    apply Nat.dvd_of_mod_eq_zero
+    change (p + 7) % 136 = 0
+    rw [← Nat.mod_add_mod, hm]
+  · have hm : p % 340 = 329 := by
+      simpa only [Nat.mod_mod_of_dvd _ (by decide : 340 ∣ 6126120)] using beq_iff_eq.mp he
+    apply es_of_constant_pair (r := 11) (u := 5) (v := 17) hp.pos
+      (by decide) (by decide) (by decide) (by decide)
+    apply Nat.dvd_of_mod_eq_zero
+    change (p + 11) % 340 = 0
+    rw [← Nat.mod_add_mod, hm]
+
+/-- A factored residual sieve: retain the old base class and exclude the
+new classes at modulus `17 * 360360`, without materializing a large list. -/
+def RemainingAfterMod17Lift (p : ℕ) : Prop :=
+  p % 360360 ∈ remaining360360Merged ∧ p % 17 ≠ 0 ∧
+    mod17LiftMatches (p % 6126120) = false
+
+theorem erdos_242_iff_rigid_remaining_mod17_lift :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17Lift p →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining360360_merged_after_block]
+  constructor
+  · intro h p hp hm hge
+    exact h p hp hm.1 hge
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by
+      rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    by_cases he : mod17LiftMatches (p % 6126120) = true
+    · exact es_of_mod17LiftMatches hp.1 hp4 he
+    · have h17 := prime_mod_ne_zero_of_lt hp.1 (q := 17) (by decide) (by omega)
+      exact h p hp ⟨hm, h17, by simp [he]⟩ hge
+
 /-- If a prime `a` satisfies `a ^ n ≡ 1 (mod r)`, the residues of divisors of `(a ^ k * b)^2`
 can be tested using only divisors of `b^2` and exponents below `n`, provided
 the power in the square reaches every exponent in that range. -/
@@ -6603,6 +6668,23 @@ theorem erdos_242_iff_rigid_remaining_proper_weighted_modulator :
     · exact ES_of_weightedUOne hp.1 hp4 hUO
     exact ES_of_properWeightedModulator hp.1 hp4 (h p hp hm hge hED hUO)
 
+theorem erdos_242_iff_rigid_remaining_mod17_proper_weighted_modulator :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17Lift p →
+        120120 ≤ p → ¬ ED2Witness p → ¬ WeightedUOne p → ProperWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_lift]
+  constructor
+  · intro h p hp hm hge hED hUO
+    exact properWeightedModulator_of_rigid_ES hp hED hUO (h p hp hm hge)
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    by_cases hED : ED2Witness p
+    · exact ES_of_ED2Witness hp.1.pos hED
+    by_cases hUO : WeightedUOne p
+    · exact ES_of_weightedUOne hp.1 hp4 hUO
+    exact ES_of_properWeightedModulator hp.1 hp4 (h p hp hm hge hED hUO)
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -6741,6 +6823,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms weightedUOne_of_small_modulator
 #print axioms properWeightedModulator_of_rigid_ES
 #print axioms erdos_242_iff_rigid_remaining_proper_weighted_modulator
+#print axioms erdos_242_iff_rigid_remaining_mod17_lift
+#print axioms erdos_242_iff_rigid_remaining_mod17_proper_weighted_modulator
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
