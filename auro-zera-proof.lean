@@ -3840,6 +3840,148 @@ theorem ES_iff_short_offset_branches {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) 
     · exact es_divisor_pair p r x (p * u) v hp.pos hr hx (Nat.mul_pos hp.pos hu) hv
         (Nat.mul_dvd_mul (dvd_refl p) huX) (Dvd.dvd.mul_left hvX p) hsum
 
+/-- The full ED2 divisibility family, with all three parameters unbounded. -/
+def ED2Witness (p : ℕ) : Prop :=
+  ∃ a u t : ℕ, 0 < a ∧ 0 < u ∧ 0 < t ∧ (4 * a * u * t - 1) ∣ (p + 4 * a * u ^ 2)
+
+theorem ES_of_ED2Witness {p : ℕ} (hp : 0 < p) (h : ED2Witness p) : ES p := by
+  obtain ⟨a, u, t, ha, hu, ht, hd⟩ := h
+  exact es_ed2_family p a t u hp ha ht hu (by simpa only [add_comm] using hd)
+
+/-- An unweighted short-offset witness belongs to ED2. In primitive
+coordinates the ED2 divisor is `4*a*u*t-1`, where `u+v = r*t`. -/
+theorem ED2Witness_of_unweighted_square {p r x d : ℕ} (hp : 0 < p)
+    (hr : 0 < r) (hx : 4 * x = p + r) (hc : r.Coprime x)
+    (hd : 0 < d) (hdx : d ∣ x ^ 2) (h : r ∣ x + d) : ED2Witness p := by
+  obtain ⟨u, v, a, hu, hv, _, _, hxa, hda⟩ :=
+    square_divisor_normal_form (by omega : 0 < x) hd hdx
+  have hax : a * u ∣ x := ⟨v, hxa⟩
+  have hsum : x + d = (a * u) * (u + v) := by rw [hxa, hda]; ring
+  rw [hsum] at h
+  obtain ⟨t, ht⟩ := (hc.of_dvd_right hax).dvd_of_dvd_mul_left h
+  have ht0 : 0 < t := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at ht; omega
+  have ha : 0 < a := Nat.pos_of_ne_zero fun e => by
+    rw [e, zero_mul, zero_mul] at hxa
+    omega
+  refine ⟨a, u, t, ha, hu, ht0, ⟨r, ?_⟩⟩
+  have hpos : 1 ≤ 4 * a * u * t := Nat.succ_le_of_lt (by positivity)
+  have hmul : (4 * a * u * t) * r = (p + r) + 4 * a * u ^ 2 := by
+    calc
+      _ = 4 * a * u * (r * t) := by ring
+      _ = (p + r) + 4 * a * u ^ 2 := by rw [← ht, ← hx, hxa]; ring
+  have hsub : (4 * a * u * t - 1) * r + r = (4 * a * u * t) * r := by
+    calc
+      _ = (4 * a * u * t - 1 + 1) * r := by ring
+      _ = _ := by rw [Nat.sub_add_cancel hpos]
+  omega
+
+/-- Removing the full ED2 family leaves only the weighted short-offset
+condition, which does not require circumscribing a finite parameter box. -/
+theorem ES_iff_weighted_short_offset_of_not_ED2 {p : ℕ} (hp : p.Prime)
+    (hp4 : p % 4 = 1) (hED2 : ¬ ED2Witness p) :
+    ES p ↔ ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ∣ x ^ 2 ∧ r ∣ 4 * d + 1 := by
+  constructor
+  · intro h
+    obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hb | hb⟩ :=
+      (ES_iff_short_offset_branches hp hp4).mp h
+    · exact False.elim (hED2 (ED2Witness_of_unweighted_square hp.pos hr hx
+        ((offset_coprime hp hp4 hr (by omega) hx).of_dvd_right (Nat.dvd_mul_left x p)) hd hdx hb))
+    · exact ⟨r, x, d, hr, hrp, hx, hd, hdx, hb⟩
+  · rintro ⟨r, x, d, hr, hrp, hx, hd, hdx, hb⟩
+    exact (ES_iff_short_offset_branches hp hp4).mpr ⟨r, x, d, hr, hrp, hx, hd, hdx, Or.inr hb⟩
+
+/-- A weighted short-offset witness on the rigid branch must have a
+composite odd part in its first denominator. -/
+theorem rigid_weighted_composite_odd_part {p r x d : ℕ} (hp : RigidPrime p)
+    (hr : 0 < r) (hrp : r < p) (hx : 4 * x = p + r)
+    (hd : 0 < d) (hdx : d ∣ x ^ 2) (hdiv : r ∣ 4 * d + 1) :
+    ∃ k m : ℕ, Odd m ∧ 1 < m ∧ ¬ m.Prime ∧ x = 2 ^ k * m := by
+  have hp8 : p % 8 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have hp4 : p % 4 = 1 := by omega
+  have hx0 : 0 < x := by omega
+  have hr4 : r % 4 = 3 := by omega
+  have hro : Odd r := Nat.odd_iff.mpr (by omega)
+  have hc : r.Coprime x :=
+    (offset_coprime hp.1 hp4 hr (by omega) hx).of_dvd_right (Nat.dvd_mul_left x p)
+  have hfour : jacobiSym 4 r = 1 := by
+    exact square_symbol_one (s := 2) (by decide) ((Nat.coprime_two_left.mpr hro).pow_left 2)
+  have hmod : (4 * (d : ℤ)) ≡ -1 [ZMOD (r : ℤ)] := by
+    obtain ⟨w, hw⟩ := hdiv
+    have h : 4 * (d : ℤ) + 1 = (r : ℤ) * w := by exact_mod_cast hw
+    exact Int.modEq_iff_dvd.mpr ⟨-(w : ℤ), by linarith⟩
+  have hsign := jacobiSym.mod_left' hmod
+  rw [jacobiSym.mul_left, hfour, one_mul, jacobiSym.at_neg_one hro,
+    ZMod.χ₄_nat_eq_if_mod_four, hr4] at hsign
+  have hneg : jacobiSym (d : ℤ) r = -1 := by simpa [Nat.odd_iff.mp hro] using hsign
+  obtain ⟨k, m, hm, hxm⟩ := Nat.exists_eq_two_pow_mul_odd hx0.ne'
+  have hr8 (hk : 0 < k) : r % 8 = 7 := by
+    have hke : 2 ^ k = 2 * 2 ^ (k - 1) := by
+      conv_lhs => rw [show k = k - 1 + 1 by omega]
+      rw [pow_succ']
+    have hh : 4 * x = 8 * (2 ^ (k - 1) * m) := by rw [hxm, hke]; ring
+    omega
+  have htwo (hk : 0 < k) : jacobiSym 2 r = 1 := by
+    rw [jacobiSym.at_two hro, ZMod.χ₈_nat_eq_if_mod_eight, hr8 hk]
+    simp [Nat.odd_iff.mp hro]
+  have hpow {i : ℕ} (hi : i ≤ 2 * k) : jacobiSym (2 ^ i) r = 1 := by
+    by_cases hk : 0 < k
+    · rw [jacobiSym.pow_left, htwo hk, one_pow]
+    · have hi0 : i = 0 := by omega
+      simp [hi0, jacobiSym.one_left]
+  have hshape : x ^ 2 = 2 ^ (2 * k) * m ^ 2 := by
+    rw [hxm, mul_pow, ← pow_mul, Nat.mul_comm k 2]
+  have hdx' : d ∣ 2 ^ (2 * k) * m ^ 2 := hshape ▸ hdx
+  obtain ⟨s, b, hs, hb, hdb⟩ := exists_dvd_and_dvd_of_dvd_mul hdx'
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp hs
+  have hbneg : jacobiSym (b : ℤ) r = -1 := by
+    rw [hdb, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, jacobiSym.mul_left, hpow hi, one_mul] at hneg
+    exact hneg
+  refine ⟨k, m, hm, ?_, ?_, hxm⟩
+  · have hm0 : 0 < m := Nat.pos_of_ne_zero (fun e => by rw [e, mul_zero] at hxm; omega)
+    by_contra h
+    have hm1 : m = 1 := by omega
+    have hb1 : b = 1 := Nat.dvd_one.mp (by simpa [hm1] using hb)
+    norm_num [hb1, jacobiSym.one_left] at hbneg
+  · intro hmprime
+    obtain ⟨j, hj, rfl⟩ := (Nat.dvd_prime_pow hmprime).mp hb
+    have hj1 : j = 1 := by
+      rw [Nat.cast_pow, jacobiSym.pow_left] at hbneg
+      interval_cases j
+      · simp at hbneg
+      · rfl
+      · nlinarith [sq_nonneg (jacobiSym (m : ℤ) r)]
+    subst j
+    simp only [pow_one] at hdb hbneg
+    by_cases hk : 0 < k
+    · have hpmod : (p : ℤ) ≡ 4 * (x : ℤ) [ZMOD (r : ℤ)] := by
+        have hh : 4 * (x : ℤ) = (p : ℤ) + r := by exact_mod_cast hx
+        exact Int.modEq_iff_dvd.mpr ⟨1, by omega⟩
+      have hpneg : jacobiSym (p : ℤ) r = -1 := by
+        rw [jacobiSym.mod_left' hpmod, jacobiSym.mul_left, hfour, one_mul, hxm,
+          Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, jacobiSym.mul_left,
+          jacobiSym.pow_left, htwo hk, one_pow, one_mul, hbneg]
+      obtain ⟨u, v, a, _, _, _, _, hxa, hda⟩ := square_divisor_normal_form hx0 hd hdx
+      have huv : u * v ∣ x := ⟨a, by rw [hxa]; ring⟩
+      have he : p * u + v + r * u = v * (4 * d + 1) := by
+        calc
+          _ = (p + r) * u + v := by ring
+          _ = 4 * x * u + v := by rw [hx]
+          _ = _ := by rw [hxa, hda]; ring
+      have hw : r ∣ p * u + v := (Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)).mpr
+        (he ▸ Dvd.dvd.mul_left hdiv v)
+      rw [hxm] at huv hc hx
+      exact rigidPrime_no_dyadic_nonresidue_weighted hp hmprime (hr8 hk) hc hx hpneg hbneg
+        ⟨u, v, (Nat.dvd_mul_right u v).trans huv, (Nat.dvd_mul_left v u).trans huv, hw⟩
+    · have hk0 : k = 0 := by omega
+      have hi0 : i = 0 := by omega
+      have he : d = x := by rw [hdb, hxm, hi0, hk0]
+      have hpd : r ∣ p + 1 := by
+        rw [he, hx] at hdiv
+        exact (Nat.dvd_add_iff_left (dvd_refl r)).mpr
+          (by simpa only [add_assoc, add_comm r 1] using hdiv)
+      exact hp.2.2.2.2.1 r p hr4 (Nat.dvd_mul_right p _) hpd
+
 /-- At `r=55` the unweighted congruence works for `p=2521` but the weighted one fails. -/
 theorem offset55_only_unweighted_2521 :
     (∃ d : ℕ, 0 < d ∧ d ∣ 644 ^ 2 ∧ 55 ∣ 644 + d) ∧
@@ -4811,6 +4953,32 @@ theorem erdos_242_iff_rigid_remaining360360_merged_after_block :
         · exact es_of_four_lifts_88321 hp.1.pos hc
         · exact h p hp (List.mem_filter.mpr ⟨hm, by simp [ha, hb, hc]⟩) hge
 
+/-- After the certified block and the full ED2 family, the ordered
+conjecture asks for a weighted short offset with composite odd part. -/
+theorem erdos_242_iff_rigid_remaining_weighted_composite :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360Merged →
+        120120 ≤ p → ¬ ED2Witness p →
+        ∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+          0 < d ∧ d ∣ x ^ 2 ∧ r ∣ 4 * d + 1 ∧
+          ∃ k m : ℕ, Odd m ∧ 1 < m ∧ ¬ m.Prime ∧ x = 2 ^ k * m) := by
+  rw [erdos_242_iff_rigid_remaining360360_merged_after_block]
+  have hp4 {p : ℕ} (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  constructor
+  · intro h p hp hm hge hED2
+    obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv⟩ :=
+      (ES_iff_weighted_short_offset_of_not_ED2 hp.1 (hp4 hp) hED2).mp (h p hp hm hge)
+    exact ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv,
+      rigid_weighted_composite_odd_part hp hr hrp hx hd hdx hdiv⟩
+  · intro h p hp hm hge
+    by_cases hED2 : ED2Witness p
+    · exact ES_of_ED2Witness hp.1.pos hED2
+    · obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv, _⟩ := h p hp hm hge hED2
+      exact (ES_iff_weighted_short_offset_of_not_ED2 hp.1 (hp4 hp) hED2).mpr
+        ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv⟩
+
 /-- If a prime `a` satisfies `a ^ n ≡ 1 (mod r)`, the residues of divisors of `(a ^ k * b)^2`
 can be tested using only divisors of `b^2` and exponents below `n`, provided
 the power in the square reaches every exponent in that range. -/
@@ -5761,6 +5929,10 @@ theorem erdos_242_of_small_side_cover
 #print axioms ES_of_odd_order_divisor_count
 #print axioms ES_429241_via_odd_order
 #print axioms erdos_242_iff_rigid_remaining360360_merged_after_block
+#print axioms ED2Witness_of_unweighted_square
+#print axioms ES_iff_weighted_short_offset_of_not_ED2
+#print axioms rigid_weighted_composite_odd_part
+#print axioms erdos_242_iff_rigid_remaining_weighted_composite
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
