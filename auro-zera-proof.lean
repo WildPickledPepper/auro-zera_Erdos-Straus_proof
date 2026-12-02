@@ -6653,15 +6653,56 @@ theorem ES_of_properWeightedModulator {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     p * s * v = p * (s * v) := by ring
     _ = p * (t + u) := by rw [hS, add_comm]
 
-theorem properWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
+/-- One side of a short weighted witness is bounded by a quadratic in `p`.
+If the cofactor is not already small, compare `u` with `v` in `r*s`. -/
+theorem weighted_short_side {p a u v r s : ℕ} (ha : 0 < a) (hu : 0 < u)
+    (hs : 0 < s) (hrp : r < p)
+    (hx : 4 * a * u * v = p + r) (hrs : r * s = 4 * a * u ^ 2 + 1) :
+    2 * a * v ^ 2 < p ∨ r * (r - 1) < p ∨ s * (s - 1) < p := by
+  by_cases hvu : v ≤ u
+  · left
+    have hle : 2 * a * v ^ 2 ≤ 2 * a * u * v := by
+      calc
+        _ = 2 * a * (v * v) := by ring
+        _ ≤ 2 * a * (u * v) :=
+          Nat.mul_le_mul_left _ (Nat.mul_le_mul_right v hvu)
+        _ = _ := by ring
+    have hdd : 2 * (2 * a * u * v) = p + r := by
+      calc
+        _ = 4 * a * u * v := by ring
+        _ = _ := hx
+    omega
+  · have hle := Nat.mul_le_mul_left (4 * a * u) (show u + 1 ≤ v by omega)
+    have hrew : (4 * a * u) * (u + 1) = 4 * a * u ^ 2 + 4 * a * u := by ring
+    rw [hrew, hx] at hle
+    have hpos : 1 ≤ a * u := Nat.mul_pos ha hu
+    have hgap : 4 ≤ 4 * a * u := by
+      simpa only [mul_assoc, mul_one] using Nat.mul_le_mul_left 4 hpos
+    have hpred : r * (s - 1) + r = r * s := by
+      calc
+        _ = r * (s - 1 + 1) := by rw [Nat.mul_add, mul_one]
+        _ = _ := by rw [Nat.sub_add_cancel (show 1 ≤ s from hs)]
+    have hshort : r * (s - 1) < p := by omega
+    by_cases hr : r ≤ s
+    · exact Or.inr (Or.inl ((Nat.mul_le_mul_left r (by omega : r - 1 ≤ s - 1)).trans_lt hshort))
+    · exact Or.inr (Or.inr ((Nat.mul_le_mul_right (s - 1) (by omega : s ≤ r)).trans_lt hshort))
+
+/-- The proper weighted witness, normalized at its short offset and with
+at least one of its three sides subject to the quadratic bound. -/
+def ShortSideWeightedModulator (p : ℕ) : Prop :=
+  ∃ a u t v s r : ℕ, 0 < a ∧ 1 < u ∧ u < t ∧ 1 < v ∧ 11 ≤ s ∧ s % 4 = 3 ∧
+    s ≠ 15 ∧ 0 < r ∧ r < p ∧ 4 * a * u * t = p * s + 1 ∧ s * v = u + t ∧
+    4 * a * u * v = p + r ∧ r * s = 4 * a * u ^ 2 + 1 ∧ Nat.Coprime u v ∧
+    (2 * a * v ^ 2 < p ∨ r * (r - 1) < p ∨ s * (s - 1) < p)
+
+theorem shortSideWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
     (hED : ¬ ED2Witness p) (hUO : ¬ WeightedUOne p) (hES : ES p) :
-    ProperWeightedModulator p := by
+    ShortSideWeightedModulator p := by
   have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
   obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hrd⟩ :=
     (ES_iff_weighted_short_offset_of_not_ED2 hp.1 hp4 hED).mp hES
   have hx0 : 0 < x := by omega
-  obtain ⟨u, v, a, hu, hv, _, _, hxf, hdf⟩ := square_divisor_normal_form hx0 hd hdx
-  have ha : 0 < a := Nat.pos_of_ne_zero fun e => by rw [e, zero_mul, zero_mul] at hxf; omega
+  obtain ⟨u, v, a, hu, hv, ha, huv, hxf, hdf⟩ := square_divisor_normal_form hx0 hd hdx
   have hu1 : 1 < u := by
     apply Classical.byContradiction
     intro h
@@ -6704,15 +6745,28 @@ theorem properWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
     have h4 : (p * s + 1) % 4 = 0 := Nat.mod_eq_zero_of_dvd ⟨a * u * t, by rw [← hA]; ring⟩
     have hm' : (p * s) % 4 = s % 4 := by rw [Nat.mul_mod, hp4, one_mul, Nat.mod_mod]
     omega
-  have ht1 : 1 < t := by
-    apply Classical.byContradiction
-    intro h
-    have e : t = 1 := by omega
-    exact hUO (weightedUOne_of_unit_modulator_factor ha hv (by simpa [e] using hA)
-      (by simpa [e] using hS))
   have hsmall : ¬ (s = 3 ∨ s = 7 ∨ s = 15) := fun h =>
     hUO (weightedUOne_of_small_modulator hp4 h hA ⟨v, hS.symm⟩)
-  exact ⟨a, u, t, v, s, ha, hu1, ht1, hv1, by omega, hs4, by omega, hA, hS⟩
+  have hs0 : 0 < s := by omega
+  have hxa : 4 * a * u * v = p + r := by rw [← hx, hxf]; ring
+  have hrs : r * s = 4 * a * u ^ 2 + 1 := by rw [← hs, hdf]; ring
+  have hut : u < t := by
+    apply Nat.lt_of_mul_lt_mul_left (a := 4 * a * u)
+    have hlt' := Nat.mul_lt_mul_of_pos_right hrp hs0
+    have he : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
+    omega
+  exact ⟨a, u, t, v, s, r, ha, hu1, hut, hv1, by omega, hs4, by omega,
+    hr, hrp, hA, hS, hxa, hrs, huv, weighted_short_side ha hu hs0 hrp hxa hrs⟩
+
+theorem properWeightedModulator_of_shortSide {p : ℕ} (h : ShortSideWeightedModulator p) :
+    ProperWeightedModulator p := by
+  obtain ⟨a, u, t, v, s, r, ha, hu, hut, hv, hs, hs4, hs15, _, _, hA, hS, _⟩ := h
+  exact ⟨a, u, t, v, s, ha, hu, by omega, hv, hs, hs4, hs15, hA, hS⟩
+
+theorem properWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
+    (hED : ¬ ED2Witness p) (hUO : ¬ WeightedUOne p) (hES : ES p) :
+    ProperWeightedModulator p :=
+  properWeightedModulator_of_shortSide (shortSideWeightedModulator_of_rigid_ES hp hED hUO hES)
 
 /-- After the weighted one-factor family, the three small modulator slices
 cannot be part of the remaining existence obligation. -/
@@ -6766,6 +6820,22 @@ theorem erdos_242_iff_rigid_remaining_mod17_and19_proper_weighted_modulator :
     by_cases hUO : WeightedUOne p
     · exact ES_of_weightedUOne hp.1 hp4 hUO
     exact ES_of_properWeightedModulator hp.1 hp4 (h p hp hm hge hED hUO)
+
+/-- Preserve the full post-sieve obligation, with a short-side bound in
+the weighted branch. -/
+theorem erdos_242_iff_rigid_remaining_mod17_and19_short_side :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19 p →
+        120120 ≤ p → ¬ ED2Witness p → ¬ WeightedUOne p → ShortSideWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19_proper_weighted_modulator]
+  constructor
+  · intro h p hp hm hge hED hUO
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    exact shortSideWeightedModulator_of_rigid_ES hp hED hUO
+      (ES_of_properWeightedModulator hp.1 hp4 (h p hp hm hge hED hUO))
+  · intro h p hp hm hge hED hUO
+    exact properWeightedModulator_of_shortSide (h p hp hm hge hED hUO)
 
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
@@ -6909,6 +6979,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_mod17_proper_weighted_modulator
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_proper_weighted_modulator
+#print axioms weighted_short_side
+#print axioms shortSideWeightedModulator_of_rigid_ES
+#print axioms erdos_242_iff_rigid_remaining_mod17_and19_short_side
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
