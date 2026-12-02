@@ -4615,6 +4615,36 @@ private theorem moving_offset_no_ED1 {p r x K : ℕ} (hp : p.Prime) (hK : 12 ≤
     have h2 : b ∣ 4 * (K + 1) * x + C := by rw [hXC]; exact Nat.dvd_mul_left b _
     exact (not_lt_of_ge (Nat.le_of_dvd hC ((Nat.dvd_add_iff_right h1).mpr h2))) hbC
 
+/-- The particular moving parameters are not globally rigid when `M` is
+even: the multiplier `6*M-1` gives a shift witness at a different offset. -/
+theorem moving_weighted_parameters_not_rigid {M p a : ℕ} (hM : 4 ≤ M)
+    (heven : Even M) (h : 3 * p + 1 = 4 * a * (3 * M + 1) * (6 * M - 1)) :
+    ¬ RigidPrime p := by
+  intro hp
+  let α := M / 2
+  let t := 6 * M - 1
+  have hα : 0 < α := by dsimp [α]; omega
+  have hMα : M = 2 * α := by
+    have hm := Nat.even_iff.mp heven
+    dsimp [α]
+    omega
+  have ht0 : 0 < t := by dsimp [t]; omega
+  have ht3 : t % 3 = 2 := by dsimp [t]; omega
+  have hc : t.Coprime 3 := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqt hq3
+    have he : q = 3 :=
+      ((show Nat.Prime 3 by decide).eq_one_or_self_of_dvd q hq3).resolve_left hq.ne_one
+    subst q
+    have hz := Nat.mod_eq_zero_of_dvd hqt
+    omega
+  have hd : t ∣ 3 * p + 1 := ⟨4 * a * (3 * M + 1), by rw [h]; dsimp only [t]; ring⟩
+  have he : 3 * (p + 4 * α) = (3 * p + 1) + t := by dsimp only [t]; omega
+  have hd' : t ∣ p + 4 * α := hc.dvd_of_dvd_mul_left (he ▸ Nat.dvd_add hd (dvd_refl t))
+  have hs : 4 * α ∣ t + 1 := ⟨3, by dsimp only [t]; omega⟩
+  exact hp.2.2.2.1 α t hα hd'
+    (mod_eq_sub_one_of_succ_mod_eq_zero (by omega) (Nat.mod_eq_zero_of_dvd hs))
+
 /-- In every progression `1 mod M`, arbitrarily large primes have a
 moving weighted offset with neither an unweighted pair nor an ED1 witness
 at that offset. Other offsets are not constrained. -/
@@ -6475,6 +6505,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms arbitrarily_large_primes_with_both_branches
 #print axioms arbitrarily_large_primes_with_moving_weighted_only
 #print axioms arbitrarily_large_primes_with_moving_weighted_no_local_ED1
+#print axioms moving_weighted_parameters_not_rigid
 #print axioms remaining120120_has_arbitrarily_large_solutions
 #print axioms simultaneous_offset_iff
 #print axioms no_simultaneous_witness_5569
