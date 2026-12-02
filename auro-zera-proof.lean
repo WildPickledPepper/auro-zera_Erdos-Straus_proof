@@ -4071,6 +4071,90 @@ theorem hard_primes_force_large_weighted_quadratic_coefficient_prime (B N : ℕ)
   rw [jacobiSym.mod_left' hqmod, jacobiSym.one_left] at hqc
   norm_num at hqc
 
+/-- Factor `p^2 + 4*w` for a single perturbation parameter `w`.
+Modulo a short factor `r`, the remaining tests are on `p+r` and its square. -/
+def WeightedPerturbationWitness (p : ℕ) : Prop :=
+  ∃ w r : ℕ, 0 < w ∧ 0 < r ∧ r < p ∧ r % 4 = 3 ∧ r ∣ p ^ 2 + 4 * w ∧
+    16 * w ∣ (p + r) ^ 2 ∧ ¬ 4 * w ∣ p + r
+
+private theorem weighted_perturbation_match {p r x w d : ℕ}
+    (hx : 4 * x = p + r) (hf : x ^ 2 = d * w) (hc : r.Coprime (4 * w)) :
+    r ∣ 4 * d + 1 ↔ r ∣ p ^ 2 + 4 * w := by
+  have h : (p + r) ^ 2 + 4 * w = (4 * w) * (4 * d + 1) := by
+    rw [← hx, mul_pow, hf]
+    ring
+  have hm := quadratic_shift_modEq p r (4 * w)
+  constructor
+  · intro hd
+    have hs : r ∣ (p + r) ^ 2 + 4 * w := h ▸ Dvd.dvd.mul_left hd (4 * w)
+    exact Nat.modEq_zero_iff_dvd.mp (hm.symm.trans hs.modEq_zero_nat)
+  · intro hn
+    have hs : r ∣ (p + r) ^ 2 + 4 * w := Nat.modEq_zero_iff_dvd.mp
+      (hm.trans hn.modEq_zero_nat)
+    exact hc.dvd_of_dvd_mul_left (h ▸ hs)
+
+/-- The perturbation variable is the complementary divisor of `d` in
+`x^2`. If that complementary divisor divides `x`, the witness is ED1. -/
+theorem rigid_weighted_short_iff_perturbation {p : ℕ} (hp : RigidPrime p) :
+    (∃ r x d : ℕ, 0 < r ∧ r < p ∧ 4 * x = p + r ∧
+      0 < d ∧ d ∣ x ^ 2 ∧ r ∣ 4 * d + 1) ↔ WeightedPerturbationWitness p := by
+  have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have hc {r x w : ℕ} (hr : 0 < r) (hrp : r < p) (hx : 4 * x = p + r)
+      (hw : w ∣ x ^ 2) : r.Coprime (4 * w) := by
+    have h2 := Nat.coprime_two_right.mpr (Nat.odd_iff.mpr (by omega : r % 2 = 1))
+    have h4 : r.Coprime 4 := by simpa only [show (2 : ℕ)^2 = 4 by decide] using h2.pow_right 2
+    have hx' := (offset_coprime hp.1 hp4 hr (by omega) hx).of_dvd_right (Nat.dvd_mul_left x p)
+    exact h4.mul_right ((hx'.pow_right 2).of_dvd_right hw)
+  constructor
+  · rintro ⟨r, x, d, hr, hrp, hx, hd, ⟨w, hw⟩, hrd⟩
+    have hx0 : 0 < x := by omega
+    have hw0 : 0 < w := Nat.pos_of_ne_zero fun e => by
+      have hxx : 0 < x ^ 2 := by positivity
+      rw [hw, e, mul_zero] at hxx
+      simp at hxx
+    have hwd : w ∣ x ^ 2 := ⟨d, hw.trans (mul_comm d w)⟩
+    have hnot : ¬ 4 * w ∣ p + r := by
+      rintro ⟨t, ht⟩
+      have hxt : x = w * t := by
+        apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 4)
+        rw [hx, ht, mul_assoc]
+      have hdt : d = x * t := by
+        apply Nat.eq_of_mul_eq_mul_right hw0
+        calc
+          d * w = x ^ 2 := hw.symm
+          _ = x * x := pow_two _
+          _ = x * (w * t) := congrArg (fun y => x * y) hxt
+          _ = (x * t) * w := by ring
+      have hsum : 4 * d + 1 = p * t + 1 + r * t := by
+        calc
+          _ = (4 * x) * t + 1 := by rw [hdt]; ring
+          _ = _ := by rw [hx]; ring
+      have hdiv := (Nat.dvd_add_iff_left (Nat.dvd_mul_right r t)).mpr (hsum ▸ hrd)
+      have hEq : (p + r) / 4 = x := by omega
+      apply hp.2.2.2.2.1 r (p * t) (by omega) _ hdiv
+      rw [hEq]
+      exact Nat.mul_dvd_mul (dvd_refl p) ⟨w, hxt.trans (mul_comm w t)⟩
+    have hs : 16 * w ∣ (p + r) ^ 2 := ⟨d, by rw [← hx, mul_pow, hw]; ring⟩
+    exact ⟨w, r, hw0, hr, hrp, by omega,
+      (weighted_perturbation_match hx hw (hc hr hrp hx hwd)).mp hrd, hs, hnot⟩
+  · rintro ⟨w, r, hw, hr, hrp, hr4, hnorm, hs, _⟩
+    let x := (p + r) / 4
+    have hx : 4 * x = p + r := by dsimp [x]; omega
+    have hx0 : 0 < x := by omega
+    obtain ⟨d, hd⟩ := hs
+    have hwd : x ^ 2 = w * d := by
+      apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 16)
+      calc
+        _ = (p + r) ^ 2 := by rw [← hx, mul_pow]; ring
+        _ = _ := by rw [hd]; ring
+    have hf := hwd.trans (mul_comm w d)
+    have hd0 : 0 < d := Nat.pos_of_ne_zero fun e => by
+      have hxx : 0 < x ^ 2 := by positivity
+      rw [hwd, e, mul_zero] at hxx
+      simp at hxx
+    exact ⟨r, x, d, hr, hrp, hx, hd0, ⟨w, hf⟩,
+      (weighted_perturbation_match hx hf (hc hr hrp hx ⟨d, hwd⟩)).mpr hnorm⟩
+
 /-- A weighted short-offset witness on the rigid branch must have a
 composite odd part in its first denominator. -/
 theorem rigid_weighted_composite_odd_part {p r x d : ℕ} (hp : RigidPrime p)
@@ -5177,6 +5261,22 @@ theorem erdos_242_iff_rigid_remaining_weighted_quadratic :
     exact ⟨r, x, d, hr, hrp, hx, hd, hdx, hdiv,
       rigid_weighted_composite_odd_part hp hr hrp hx hd hdx hdiv⟩
 
+/-- The ordered conjecture reduces to finding the single perturbation
+parameter and a short factor passing its two divisibility tests. -/
+theorem erdos_242_iff_rigid_remaining_weighted_perturbation :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360Merged →
+        120120 ≤ p → ¬ ED2Witness p → WeightedPerturbationWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_weighted_quadratic]
+  constructor
+  · intro h p hp hm hge hED2
+    exact (rigid_weighted_short_iff_perturbation hp).mp
+      ((rigid_weighted_short_iff_quadratic hp).mpr (h p hp hm hge hED2))
+  · intro h p hp hm hge hED2
+    exact (rigid_weighted_short_iff_quadratic hp).mp
+      ((rigid_weighted_short_iff_perturbation hp).mpr (h p hp hm hge hED2))
+
 /-- If a prime `a` satisfies `a ^ n ≡ 1 (mod r)`, the residues of divisors of `(a ^ k * b)^2`
 can be tested using only divisors of `b^2` and exponents below `n`, provided
 the power in the square reaches every exponent in that range. -/
@@ -6136,6 +6236,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms weighted_quadratic_nonresidue_bound
 #print axioms hard_primes_force_large_weighted_quadratic_coefficient_prime
 #print axioms erdos_242_iff_rigid_remaining_weighted_quadratic
+#print axioms rigid_weighted_short_iff_perturbation
+#print axioms erdos_242_iff_rigid_remaining_weighted_perturbation
 #print axioms both_offset_branches_of_majority
 #print axioms offset7_both_branches_5569
 #print axioms nearby_divisor_constraints_of_no_ES
