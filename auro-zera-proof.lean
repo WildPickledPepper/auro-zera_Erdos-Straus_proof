@@ -5851,6 +5851,56 @@ theorem erdos_242_iff_rigid_remaining_mod17_and19 :
     · have h19 := prime_mod_ne_zero_of_lt hp.1 (q := 19) (by decide) (by omega)
       exact h p hp ⟨hm, h19, by simp [he]⟩ hge
 
+private def extra23Rules : List ResidueRule :=
+  [.unweighted 3 2 23 7, .unweighted 2 3 23 10, .unweighted 2 1 23 11,
+   .unweighted 3 1 23 15, .unweighted 1 6 23 17, .unweighted 6 1 23 19,
+   .unweighted 1 3 23 20, .unweighted 1 2 23 21, .unweighted 1 1 23 22,
+   .unweighted 2 13 207 97, .unweighted 13 2 207 175,
+   .weighted 299 2 87 2305, .weighted 299 2 55 2337,
+   .weighted 138 55 2111 28249, .weighted 138 55 791 29569,
+   .weighted 2415 22 2999 209521, .weighted 23 819 9071 66277,
+   .weighted 23 819 6803 68545, .weighted 23 154 25079 3257, .weighted 23 154 87 14081,
+   .unweighted 41 1 8855 8639, .unweighted 1 41 8855 8814]
+
+private theorem extra23Rules_checked :
+    extra23Rules.all (fun w => w.valid && decide (w.period ∣ 8288280)) = true := by decide
+
+def mod23LiftMatches (c : ℕ) : Bool :=
+  extra23Rules.any (ResidueRule.matches c) || (c % 17940 == 17761 || c % 107640 == 104641)
+
+private theorem es_of_mod23LiftMatches {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : mod23LiftMatches (p % 8288280) = true) : ES p := by
+  simp only [mod23LiftMatches, Bool.or_eq_true] at h
+  rcases h with h | h | h
+  · exact es_of_checked_rule hp hp4 extra23Rules_checked h
+  · exact es_of_constant_lift_residue (r := 179) (u := 13) (v := 345)
+      hp.pos (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (beq_iff_eq.mp h)
+  · exact es_of_constant_lift_residue (r := 2999) (u := 9) (v := 2990)
+      hp.pos (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (beq_iff_eq.mp h)
+
+/-- Keep the three lifts factored over their shared base modulus. -/
+def RemainingAfterMod17And19And23 (p : ℕ) : Prop :=
+  RemainingAfterMod17And19 p ∧ p % 23 ≠ 0 ∧ mod23LiftMatches (p % 8288280) = false
+
+theorem erdos_242_iff_rigid_remaining_mod17_and19_and23 :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p →
+        120120 ≤ p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19]
+  constructor
+  · intro h p hp hm hge
+    exact h p hp hm.1 hge
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by
+      rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    by_cases he : mod23LiftMatches (p % 8288280) = true
+    · exact es_of_mod23LiftMatches hp.1 hp4 he
+    · have h23 := prime_mod_ne_zero_of_lt hp.1 (q := 23) (by decide) (by omega)
+      exact h p hp ⟨hm, h23, by simp [he]⟩ hge
+
 /-- If a prime `a` satisfies `a ^ n ≡ 1 (mod r)`, the residues of divisors of `(a ^ k * b)^2`
 can be tested using only divisors of `b^2` and exponents below `n`, provided
 the power in the square reaches every exponent in that range. -/
@@ -7053,6 +7103,27 @@ theorem erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides :
   · intro h p hp hm hge he hu
     exact h p hp hm hge (fun hd => he ((ed2_iff_small_side hp.1 (hp4 hp)).mpr hd)) hu
 
+theorem erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ WeightedUOne p →
+        ShortSideWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19_and23]
+  have hp4 {p : ℕ} (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  constructor
+  · intro h p hp hm hge he hu
+    exact shortSideWeightedModulator_of_rigid_ES hp
+      (fun hd => he ((ed2_iff_small_side hp.1 (hp4 hp)).mp hd)) hu (h p hp hm hge)
+  · intro h p hp hm hge
+    by_cases he : SmallOffsetED2 p ∨ SmallDualED2 p
+    · exact ES_of_ED2Witness hp.1.pos ((ed2_iff_small_side hp.1 (hp4 hp)).mpr he)
+    by_cases hu : WeightedUOne p
+    · exact ES_of_weightedUOne hp.1 (hp4 hp) hu
+    exact ES_of_properWeightedModulator hp.1 (hp4 hp)
+      (properWeightedModulator_of_shortSide (h p hp hm hge he hu))
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -7204,6 +7275,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms shortSideWeightedModulator_of_rigid_ES
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_short_side
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides
+#print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23
+#print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
