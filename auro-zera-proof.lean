@@ -7256,6 +7256,81 @@ theorem ES_of_weightedUOne {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     by simpa using hdiv, ?_⟩)
   exact ⟨v, by rw [← he]; ring⟩
 
+/-- A divisor of `p+v` in the class `-1 mod 4*v` yields ED2. -/
+theorem ED2Witness_of_p_add_divisor {p v q : ℕ} (hv : 0 < v)
+    (hd : q ∣ p + v) (hq : 4 * v ∣ q + 1) : ED2Witness p := by
+  obtain ⟨t, ht⟩ := hq
+  have ht0 : 0 < t := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at ht; omega
+  refine ⟨t, v, 1, ht0, hv, by decide, ?_⟩
+  have hq' : 4 * t * v * 1 - 1 = q := by
+    rw [mul_one, show 4 * t * v = (4 * v) * t by ring, ← ht]; omega
+  have hlin : p + 4 * t * v ^ 2 = (p + v) + q * v := by
+    rw [← hq', mul_one]
+    have hpos : 1 ≤ 4 * t * v := Nat.succ_le_of_lt (by positivity)
+    zify [hpos]
+    ring
+  rw [hq', hlin]
+  exact Nat.dvd_add hd (Nat.dvd_mul_right q v)
+
+/-- A weighted unit-factor witness can fall into ED2 at either factor of
+`p+v`. If `v` is divisible by four, the complementary factor does so. -/
+theorem weightedUOne_cofactor_excluded {p a r v : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hv : 0 < v) (hx : 4 * a * v = p + r) (hd : r ∣ 4 * a + 1)
+    (he : 4 ∣ v ∨ 4 * v ∣ p - 1) : ED2Witness p := by
+  have hr4 : r % 4 = 3 := r_mod_four hp4 ⟨a * v, by rw [← hx]; ring⟩
+  obtain ⟨s, hs, hdata⟩ := weighted_data hp4 hx hd
+  have hrp : r < p := r_lt_p hr4 hv hs hdata
+  have hd1 : r ∣ p + v := by
+    have hm : (4 * a + 1) * v = (p + v) + r := by rw [Nat.add_mul, one_mul, hx]; ring
+    exact (Nat.dvd_add_iff_left (dvd_refl r)).mpr (hm ▸ Dvd.dvd.mul_right hd v)
+  rcases he with h4 | hpre
+  · have hr0 : 0 < r := by omega
+    have hcrp : r.Coprime p := (Nat.coprime_of_lt_prime hr0 hrp hp).symm
+    have hvx : v ∣ p + r := ⟨4 * a, by rw [← hx]; ring⟩
+    have hcrv := (Nat.coprime_add_self_right.mpr hcrp).of_dvd_right hvx
+    obtain ⟨b, hb⟩ := hd1
+    have hbd : v ∣ b + 1 := hcrv.symm.dvd_of_dvd_mul_left (by
+      have he : r * (b + 1) = (p + r) + v := by rw [Nat.mul_add, mul_one, ← hb]; ring
+      rw [he]
+      exact Nat.dvd_add hvx (dvd_refl v))
+    obtain ⟨a', ha'⟩ := h4
+    obtain ⟨t, ht⟩ := hbd
+    have ha0 : 0 < a' := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at ha'; omega
+    have ht0 : 0 < t := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at ht; omega
+    have he : 4 * a' * 1 * t - 1 = b := by rw [mul_one, ← ha', ← ht]; omega
+    have hbdiv : b ∣ p + v := ⟨r, hb.trans (mul_comm r b)⟩
+    refine ⟨a', 1, t, ha0, by decide, ht0, ?_⟩
+    rw [he]
+    simpa only [one_pow, mul_one, ← ha'] using hbdiv
+  · have hsum : 4 * v ∣ (p - 1) + (r + 1) := by
+      rw [show (p - 1) + (r + 1) = p + r by have := hp.pos; omega]
+      exact ⟨a, by rw [← hx]; ring⟩
+    exact ED2Witness_of_p_add_divisor hv hd1 ((Nat.dvd_add_iff_right hpre).mpr hsum)
+
+/-- What is left of the unit-factor weighted branch after ED2. -/
+def RestrictedWeightedUOne (p : ℕ) : Prop :=
+  ∃ a r v : ℕ, 0 < a ∧ 0 < r ∧ 0 < v ∧ 4 * a * v = p + r ∧ r ∣ 4 * a + 1 ∧
+    ¬ 4 ∣ v ∧ ¬ 4 * v ∣ p - 1 ∧ (p % 840 = 1 → 9 ≤ v)
+
+theorem weightedUOne_iff_restricted_of_not_ED2 {p : ℕ} (hp : p.Prime)
+    (hp4 : p % 4 = 1) (hno : ¬ ED2Witness p) :
+    WeightedUOne p ↔ RestrictedWeightedUOne p := by
+  constructor
+  · rintro ⟨a, r, v, ha, hr, hv, hx, hd⟩
+    have h4 : ¬ 4 ∣ v := fun h => hno (weightedUOne_cofactor_excluded hp hp4 hv hx hd (Or.inl h))
+    have hpre : ¬ 4 * v ∣ p - 1 :=
+      fun h => hno (weightedUOne_cofactor_excluded hp hp4 hv hx hd (Or.inr h))
+    refine ⟨a, r, v, ha, hr, hv, hx, hd, h4, hpre, ?_⟩
+    intro h840
+    have hp840 : 840 ∣ p - 1 := ⟨p / 840, by omega⟩
+    by_contra h
+    have hv8 : v < 9 := by omega
+    interval_cases v <;> first
+      | exact h4 (by decide)
+      | exact hpre (dvd_trans (by decide) hp840)
+  · rintro ⟨a, r, v, ha, hr, hv, hx, hd, _, _, _⟩
+    exact ⟨a, r, v, ha, hr, hv, hx, hd⟩
+
 private def SmallModulatorLaw (s : ℕ) : Prop :=
   ∀ a u t : Fin s, (4 * a.val * u.val * t.val) % s = 1 →
     (u.val + t.val) % s = 0 →
@@ -7631,6 +7706,26 @@ theorem erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides :
     exact ES_of_properWeightedModulator hp.1 (hp4 hp)
       (properWeightedModulator_of_shortSide (h p hp hm hge he hu))
 
+/-- The post-sieve obligation using the reduced, rather than unrestricted,
+unit-factor weighted test. -/
+theorem erdos_242_iff_rigid_remaining_restricted_unit_side :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        ShortSideWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides]
+  have hunit {p : ℕ} (hp : RigidPrime p) (he : ¬ (SmallOffsetED2 p ∨ SmallDualED2 p)) :
+      WeightedUOne p ↔ RestrictedWeightedUOne p := by
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    exact weightedUOne_iff_restricted_of_not_ED2 hp.1 hp4
+      (fun h => he ((ed2_iff_small_side hp.1 hp4).mp h))
+  constructor
+  · intro h p hp hm hge he hu
+    exact h p hp hm hge he (fun hw => hu ((hunit hp he).mp hw))
+  · intro h p hp hm hge he hu
+    exact h p hp hm hge he (fun hw => hu ((hunit hp he).mpr hw))
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -7792,6 +7887,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides
+#print axioms weightedUOne_cofactor_excluded
+#print axioms weightedUOne_iff_restricted_of_not_ED2
+#print axioms erdos_242_iff_rigid_remaining_restricted_unit_side
 #print axioms ResidueRule.weighted_inverse_valid
 #print axioms ResidueRule.unweighted_inverse_valid
 #print axioms ResidueRule.character_of_matches
