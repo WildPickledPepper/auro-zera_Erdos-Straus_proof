@@ -4441,6 +4441,48 @@ def ResidueRule.valid : ResidueRule → Bool
   | .unweighted t u d c => decide (0 < t ∧ 0 < u ∧
       d % (4 * t * u) = 4 * t * u - 1 ∧ d ∣ c * t + u)
 
+/-- The complementary factor of the weighted numerator certifies the inverse
+residue at the same period. -/
+theorem ResidueRule.weighted_inverse_valid {a u r R c c' : ℕ}
+    (hw : (ResidueRule.weighted a u r c).valid = true)
+    (hR : r * R = 4 * a * u ^ 2 + 1) (hi : c * c' ≡ 1 [MOD 4 * a * u]) :
+    (ResidueRule.weighted a u R c').valid = true := by
+  unfold ResidueRule.valid at hw ⊢
+  obtain ⟨ha, hu, hr, _, hd⟩ := of_decide_eq_true hw
+  let m := 4 * a * u
+  have hR0 : 0 < R := Nat.pos_of_ne_zero fun e => by rw [e, mul_zero] at hR; omega
+  have hcr : (c : ZMod m) + (r : ZMod m) = 0 := by
+    exact_mod_cast (ZMod.natCast_zmod_eq_zero_iff_dvd (c + r) m).mpr hd
+  have hci : (c : ZMod m) * (c' : ZMod m) = 1 := by
+    exact_mod_cast (ZMod.natCast_eq_natCast_iff (c * c') 1 m).mpr hi
+  have hrr : (r : ZMod m) * (R : ZMod m) = 1 := by
+    have hz : m ∣ 4 * a * u ^ 2 := ⟨u, by dsimp [m]; ring⟩
+    have he := (ZMod.natCast_zmod_eq_zero_iff_dvd (4 * a * u ^ 2) m).mpr hz
+    rw [← Nat.cast_mul, hR, Nat.cast_add, he, Nat.cast_one, zero_add]
+  have he : (c : ZMod m) * ((c' : ZMod m) + (R : ZMod m)) = 0 := by
+    linear_combination hci + (R : ZMod m) * hcr - hrr
+  have hzero : (c' : ZMod m) + (R : ZMod m) = 0 := by
+    linear_combination (c' : ZMod m) * he - ((c' : ZMod m) + (R : ZMod m)) * hci
+  refine decide_eq_true_eq.mpr ⟨ha, hu, hR0, ⟨r, hR.symm.trans (mul_comm r R)⟩, ?_⟩
+  exact (ZMod.natCast_zmod_eq_zero_iff_dvd (c' + R) m).mp (by push_cast; exact hzero)
+
+/-- Swapping the two ED2 factors certifies the inverse residue. -/
+theorem ResidueRule.unweighted_inverse_valid {t u d c c' : ℕ}
+    (hw : (ResidueRule.unweighted t u d c).valid = true)
+    (hi : c * c' ≡ 1 [MOD d]) :
+    (ResidueRule.unweighted u t d c').valid = true := by
+  unfold ResidueRule.valid at hw ⊢
+  obtain ⟨ht, hu, hm, hd⟩ := of_decide_eq_true hw
+  have hcu : (c : ZMod d) * (t : ZMod d) + (u : ZMod d) = 0 := by
+    exact_mod_cast (ZMod.natCast_zmod_eq_zero_iff_dvd (c * t + u) d).mpr hd
+  have hci : (c : ZMod d) * (c' : ZMod d) = 1 := by
+    exact_mod_cast (ZMod.natCast_eq_natCast_iff (c * c') 1 d).mpr hi
+  have hz : (c' : ZMod d) * (u : ZMod d) + (t : ZMod d) = 0 := by
+    linear_combination (c' : ZMod d) * hcu - (t : ZMod d) * hci
+  refine decide_eq_true_eq.mpr ⟨hu, ht, ?_, ?_⟩
+  · simpa only [mul_assoc, mul_comm t u] using hm
+  · exact (ZMod.natCast_zmod_eq_zero_iff_dvd (c' * u + t) d).mp (by push_cast; exact hz)
+
 private theorem ResidueRule.sound {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (w : ResidueRule) (hw : w.valid = true) (hm : w.matches p = true) : ES p := by
   apply (ES_iff_dual_divisor hp hp4).mpr
@@ -5796,7 +5838,7 @@ private def extra19Rules : List ResidueRule :=
    .weighted 209 3 215 2293, .weighted 19 63 1403 3385,
    .unweighted 2 31 247 108, .weighted 19 13 367 621, .weighted 19 13 35 953,
    .unweighted 31 2 247 231, .weighted 19 63 215 4573,
-   .weighted 114 77 503 34609]
+   .weighted 114 77 503 34609, .weighted 114 77 5375 29737]
 
 private theorem extra19Rules_checked :
     extra19Rules.all (fun w => w.valid && decide (w.period ∣ 6846840)) = true := by decide
@@ -5860,7 +5902,8 @@ private def extra23Rules : List ResidueRule :=
    .weighted 138 55 2111 28249, .weighted 138 55 791 29569,
    .weighted 2415 22 2999 209521, .weighted 23 819 9071 66277,
    .weighted 23 819 6803 68545, .weighted 23 154 25079 3257, .weighted 23 154 87 14081,
-   .unweighted 41 1 8855 8639, .unweighted 1 41 8855 8814]
+   .unweighted 41 1 8855 8639, .unweighted 1 41 8855 8814,
+   .weighted 2415 22 1559 210961]
 
 private theorem extra23Rules_checked :
     extra23Rules.all (fun w => w.valid && decide (w.period ∣ 8288280)) = true := by decide
@@ -7357,6 +7400,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_and23_two_short_sides
+#print axioms ResidueRule.weighted_inverse_valid
+#print axioms ResidueRule.unweighted_inverse_valid
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
