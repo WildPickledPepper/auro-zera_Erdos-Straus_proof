@@ -6432,6 +6432,177 @@ theorem ES_of_weightedUOne {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     by simpa using hdiv, ?_⟩)
   exact ⟨v, by rw [← he]; ring⟩
 
+private def SmallModulatorLaw (s : ℕ) : Prop :=
+  ∀ a u t : Fin s, (4 * a.val * u.val * t.val) % s = 1 →
+    (u.val + t.val) % s = 0 →
+    a.val = s - 1 ∨ u.val = s - 1 ∨ t.val = s - 1 ∨
+    (a.val * u.val) % s = s - 1 ∨ (a.val * t.val) % s = s - 1 ∨
+    (u.val * t.val) % s = s - 1
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 0 in
+private theorem small_modulator_law {s : ℕ} (hs : s = 3 ∨ s = 7 ∨ s = 15) :
+    SmallModulatorLaw s := by
+  rcases hs with rfl | rfl | rfl <;> unfold SmallModulatorLaw <;> decide
+
+/-- For each of the indicated modulators, a subproduct of the three
+factors already meets the `u = 1` divisor class. -/
+theorem weightedUOne_of_small_modulator {p a u t s : ℕ} (hp4 : p % 4 = 1)
+    (hs : s = 3 ∨ s = 7 ∨ s = 15) (hN : 4 * a * u * t = p * s + 1)
+    (hU : s ∣ u + t) : WeightedUOne p := by
+  have hs1 : 1 < s := by rcases hs with h | h | h <;> omega
+  let A := a * u * t
+  have hA : 4 * A = p * s + 1 := by dsimp [A]; rw [← hN]; ring
+  have hAN : A = (p * s + 1) / 4 := by omega
+  have hm : (4 * a * u * t) ≡ 1 [MOD s] := by
+    rw [hN]
+    simpa using (Nat.dvd_mul_left s p).modEq_zero_nat.add_right 1
+  let ar : Fin s := ⟨a % s, Nat.mod_lt _ (by omega)⟩
+  let ur : Fin s := ⟨u % s, Nat.mod_lt _ (by omega)⟩
+  let tr : Fin s := ⟨t % s, Nat.mod_lt _ (by omega)⟩
+  have hrA : ar.val ≡ a [MOD s] := Nat.mod_modEq a s
+  have hrU : ur.val ≡ u [MOD s] := Nat.mod_modEq u s
+  have hrT : tr.val ≡ t [MOD s] := Nat.mod_modEq t s
+  have he := small_modulator_law hs ar ur tr
+    (Eq.trans ((((hrA.mul_left 4).mul hrU).mul hrT).trans hm) (Nat.mod_eq_of_lt hs1))
+    (Eq.trans ((hrU.add hrT).trans hU.modEq_zero_nat) (Nat.zero_mod s))
+  obtain ⟨b, hb, hbm⟩ : ∃ b, b ∣ A ∧ b % s = s - 1 := by
+    rcases he with he | he | he | he | he | he
+    · exact ⟨a, ⟨u * t, by dsimp [A]; ring⟩, he⟩
+    · exact ⟨u, ⟨a * t, by dsimp [A]; ring⟩, he⟩
+    · exact ⟨t, ⟨a * u, by dsimp [A]; ring⟩, he⟩
+    · exact ⟨a * u, Nat.dvd_mul_right _ _, Eq.trans (hrA.mul hrU).symm he⟩
+    · exact ⟨a * t, ⟨u, by dsimp [A]; ring⟩, Eq.trans (hrA.mul hrT).symm he⟩
+    · exact ⟨u * t, ⟨a, by dsimp [A]; ring⟩, Eq.trans (hrU.mul hrT).symm he⟩
+  have hs3 : s % 4 = 3 := by rcases hs with h | h | h <;> omega
+  have hb1 : 1 < b := by
+    have h := Nat.mod_le b s
+    have hs2 : 2 < s := by rcases hs with h | h | h <;> omega
+    omega
+  have hApos : 0 < A := by omega
+  have hproper : b < A := by
+    refine lt_of_le_of_ne (Nat.le_of_dvd hApos hb) ?_
+    intro heq
+    have hbA : A % s = s - 1 := heq ▸ hbm
+    have hsA : (4 * A) % s = 1 := by
+      rw [hA]
+      exact Eq.trans ((Nat.dvd_mul_left s p).modEq_zero_nat.add_right 1)
+        (Nat.mod_eq_of_lt hs1)
+    rw [Nat.mul_mod, hbA] at hsA
+    rcases hs with rfl | rfl | rfl <;> norm_num at hsA
+  rw [hAN] at hb hproper
+  exact (weighted_u_one_iff_proper_divisor hp4).mpr ⟨s, b, hs3, hb1, hproper, hb, hbm⟩
+
+private theorem weightedUOne_of_unit_modulator_factor {p a u v s : ℕ}
+    (ha : 0 < a) (hv : 0 < v) (hA : 4 * a * u = p * s + 1)
+    (hS : s * v = u + 1) : WeightedUOne p := by
+  have hm : (4 * a * v) * s = p * s + (4 * a + 1) := by
+    calc
+      _ = 4 * a * (s * v) := by ring
+      _ = _ := by rw [hS, Nat.mul_add, hA, mul_one]; omega
+  have hp : p < 4 * a * v := Nat.lt_of_mul_lt_mul_right (a := s) (by omega)
+  let r := 4 * a * v - p
+  have hr : 0 < r := by dsimp [r]; omega
+  have hx : 4 * a * v = p + r := by dsimp [r]; omega
+  have hrs : r * s = 4 * a + 1 := by rw [hx, Nat.add_mul] at hm; omega
+  exact ⟨a, r, v, ha, hr, hv, hx, ⟨s, hrs.symm⟩⟩
+
+/-- A weighted modulator outside the three collapsing slices, with both
+paired factors and the quotient strictly above one. -/
+def ProperWeightedModulator (p : ℕ) : Prop :=
+  ∃ a u t v s : ℕ, 0 < a ∧ 1 < u ∧ 1 < t ∧ 1 < v ∧
+    11 ≤ s ∧ s % 4 = 3 ∧ s ≠ 15 ∧ 4 * a * u * t = p * s + 1 ∧ s * v = u + t
+
+theorem ES_of_properWeightedModulator {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : ProperWeightedModulator p) : ES p := by
+  obtain ⟨a, u, t, v, s, ha, hu, ht, hv, _, _, _, hA, hS⟩ := h
+  refine (ES_iff_factor_template hp hp4).mpr ⟨a, u, v, t, ha, by omega, by omega,
+    by omega, Or.inr ?_⟩
+  rw [hA, Nat.add_sub_cancel]
+  calc
+    p * s * v = p * (s * v) := by ring
+    _ = p * (t + u) := by rw [hS, add_comm]
+
+theorem properWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
+    (hED : ¬ ED2Witness p) (hUO : ¬ WeightedUOne p) (hES : ES p) :
+    ProperWeightedModulator p := by
+  have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  obtain ⟨r, x, d, hr, hrp, hx, hd, hdx, hrd⟩ :=
+    (ES_iff_weighted_short_offset_of_not_ED2 hp.1 hp4 hED).mp hES
+  have hx0 : 0 < x := by omega
+  obtain ⟨u, v, a, hu, hv, _, _, hxf, hdf⟩ := square_divisor_normal_form hx0 hd hdx
+  have ha : 0 < a := Nat.pos_of_ne_zero fun e => by rw [e, zero_mul, zero_mul] at hxf; omega
+  have hu1 : 1 < u := by
+    apply Classical.byContradiction
+    intro h
+    have e : u = 1 := by omega
+    apply hUO
+    exact ⟨a, r, v, ha, hr, hv, by simpa [hxf, e, mul_assoc] using hx,
+      by simpa [hdf, e] using hrd⟩
+  have hv1 : 1 < v := by
+    apply Classical.byContradiction
+    intro h
+    have e : v = 1 := by omega
+    have hx' : (p + r) / 4 = x := by omega
+    have huX : u ∣ x := ⟨a * v, by rw [hxf]; ring⟩
+    have he : p * u + 1 + r * u = 4 * d + 1 := by
+      have hh : 4 * (a * u) = p + r := by simpa [hxf, e] using hx
+      calc
+        _ = (p + r) * u + 1 := by ring
+        _ = _ := by rw [← hh, hdf]; ring
+    apply hp.2.2.2.2.1 r (p * u) (by omega) (by
+      rw [hx']; exact Nat.mul_dvd_mul (dvd_refl p) huX)
+    exact (Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)).mpr (he ▸ hrd)
+  obtain ⟨s, hs⟩ := hrd
+  have hm : 4 * a * u * (s * v) = p * s + (4 * a * u ^ 2 + 1) := by
+    calc
+      _ = (4 * x) * s := by rw [hxf]; ring
+      _ = p * s + r * s := by rw [hx, Nat.add_mul]
+      _ = _ := by rw [← hs, hdf]; ring
+  have hlt : u < s * v := by
+    apply Nat.lt_of_mul_lt_mul_left (a := 4 * a * u)
+    have he : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
+    omega
+  let t := s * v - u
+  have ht : 0 < t := by dsimp [t]; omega
+  have hS : s * v = u + t := by dsimp [t]; omega
+  have hA : 4 * a * u * t = p * s + 1 := by
+    rw [hS, Nat.mul_add] at hm
+    have he : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
+    omega
+  have hs4 : s % 4 = 3 := by
+    have h4 : (p * s + 1) % 4 = 0 := Nat.mod_eq_zero_of_dvd ⟨a * u * t, by rw [← hA]; ring⟩
+    have hm' : (p * s) % 4 = s % 4 := by rw [Nat.mul_mod, hp4, one_mul, Nat.mod_mod]
+    omega
+  have ht1 : 1 < t := by
+    apply Classical.byContradiction
+    intro h
+    have e : t = 1 := by omega
+    exact hUO (weightedUOne_of_unit_modulator_factor ha hv (by simpa [e] using hA)
+      (by simpa [e] using hS))
+  have hsmall : ¬ (s = 3 ∨ s = 7 ∨ s = 15) := fun h =>
+    hUO (weightedUOne_of_small_modulator hp4 h hA ⟨v, hS.symm⟩)
+  exact ⟨a, u, t, v, s, ha, hu1, ht1, hv1, by omega, hs4, by omega, hA, hS⟩
+
+/-- After the weighted one-factor family, the three small modulator slices
+cannot be part of the remaining existence obligation. -/
+theorem erdos_242_iff_rigid_remaining_proper_weighted_modulator :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → p % 360360 ∈ remaining360360Merged →
+        120120 ≤ p → ¬ ED2Witness p → ¬ WeightedUOne p → ProperWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining360360_merged_after_block]
+  constructor
+  · intro h p hp hm hge hED hUO
+    exact properWeightedModulator_of_rigid_ES hp hED hUO (h p hp hm hge)
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    by_cases hED : ED2Witness p
+    · exact ES_of_ED2Witness hp.1.pos hED
+    by_cases hUO : WeightedUOne p
+    · exact ES_of_weightedUOne hp.1 hp4 hUO
+    exact ES_of_properWeightedModulator hp.1 hp4 (h p hp hm hge hED hUO)
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -6567,6 +6738,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms weightedUOne_iff_exists_smallRSide
 #print axioms weightedUOne_iff_exists_smallVSide
 #print axioms ES_of_weightedUOne
+#print axioms weightedUOne_of_small_modulator
+#print axioms properWeightedModulator_of_rigid_ES
+#print axioms erdos_242_iff_rigid_remaining_proper_weighted_modulator
 #print axioms ES_of_smallRSide
 #print axioms ES_of_smallVSide
 #print axioms erdos_242_of_small_side_cover
