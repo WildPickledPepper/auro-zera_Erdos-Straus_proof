@@ -3177,6 +3177,226 @@ theorem jacobi_cofactor_transport {p r x a : ℕ} (hp : p % 8 = 1)
         show ((2 : ℕ) : ℤ) = 2 by rfl, h22, hp2, one_mul, one_mul]
       exact hc
 
+/-- In the hard classes the least quadratic nonresidue is a prime below `p/4`.
+The reflections `a ↦ p-a`, `p-2*a`, `p-3*a` preserve its character. -/
+theorem exists_small_prime_nonresidue {p : ℕ} (hp : p.Prime)
+    (hp8 : p % 8 = 1) (hp3 : p % 3 = 1) :
+    ∃ q : ℕ, q.Prime ∧ Odd q ∧ 4 * q < p ∧ jacobiSym (q : ℤ) p = -1 := by
+  classical
+  letI : Fact p.Prime := ⟨hp⟩
+  have hp4 : p % 4 = 1 := by omega
+  have hpo : Odd p := Nat.odd_iff.mpr (by omega)
+  have hneg : legendreSym p (-1) = 1 := by
+    rw [jacobiSym.legendreSym.to_jacobiSym, jacobiSym.at_neg_one hpo, ZMod.χ₄_nat_eq_if_mod_four,
+      hp4]
+    simp [Nat.odd_iff.mp hpo]
+  have htwo : legendreSym p 2 = 1 := by
+    rw [jacobiSym.legendreSym.to_jacobiSym, jacobiSym.at_two hpo, ZMod.χ₈_nat_eq_if_mod_eight, hp8]
+    simp [Nat.odd_iff.mp hpo]
+  have hthree : legendreSym p 3 = 1 := by
+    rw [jacobiSym.legendreSym.to_jacobiSym]
+    have hrec := jacobiSym.quadratic_reciprocity_one_mod_four (a := p) (b := 3) hp4 (by decide)
+    rw [show ((3 : ℕ) : ℤ) = 3 by rfl] at hrec
+    rw [← hrec]
+    exact (jacobiSym.mod_left' (by omega : (p : ℤ) % 3 = 1 % 3)).trans
+      (jacobiSym.one_left 3)
+  let P (a : ℕ) : Prop := legendreSym p (a : ℤ) = -1
+  have hPsmall : ∃ a, a < p ∧ P a := by
+    obtain ⟨a, ha⟩ := FiniteField.exists_nonsquare (F := ZMod p) (by rw [ZMod.ringChar_zmod_n]; omega)
+    exact ⟨a.val, a.val_lt, (legendreSym.eq_neg_one_iff' p).mpr (by simpa using ha)⟩
+  have hP : ∃ a, P a := hPsmall.imp (fun _ ha => ha.2)
+  let q := Nat.find hP
+  have hq : P q := Nat.find_spec hP
+  have hmin {a : ℕ} (ha : P a) : q ≤ a := Nat.find_min' hP ha
+  have hqp : q < p := by
+    obtain ⟨a, hap, ha⟩ := hPsmall
+    exact (hmin ha).trans_lt hap
+  have hq2 : 2 ≤ q := by
+    apply Classical.byContradiction
+    intro h
+    have he : q = 0 ∨ q = 1 := by omega
+    rcases he with he | he <;> simp [P, he] at hq
+  have hreflect {c : ℕ} (hc : c * q ≤ p) (hs : legendreSym p (c : ℤ) = 1) :
+      P (p - c * q) := by
+    have hz : ((p - c * q : ℕ) : ZMod p) =
+        ((-1 * ((c : ℤ) * (q : ℤ)) : ℤ) : ZMod p) := by
+      rw [Nat.cast_sub hc, ZMod.natCast_self, Nat.cast_mul]
+      push_cast
+      ring
+    have hcast : legendreSym p ((p - c * q : ℕ) : ℤ) =
+        legendreSym p (-1 * ((c : ℤ) * (q : ℤ))) := by
+      unfold legendreSym
+      rw [Int.cast_natCast, hz]
+    change legendreSym p ((p - c * q : ℕ) : ℤ) = -1
+    rw [hcast, legendreSym.mul, legendreSym.mul, hneg, hs]
+    simpa [P] using hq
+  have h2q : 2 * q ≤ p := by
+    have h := hmin (hreflect (c := 1) (by omega) (by simp))
+    omega
+  have h3q : 3 * q ≤ p := by
+    have h := hmin (hreflect (c := 2) h2q (by simpa using htwo))
+    omega
+  have h4q : 4 * q < p := by
+    have h := hmin (hreflect (c := 3) h3q (by simpa using hthree))
+    omega
+  have hres {a : ℕ} (ha : 0 < a) (haq : a < q) : legendreSym p (a : ℤ) = 1 := by
+    have h0 : ((a : ℤ) : ZMod p) ≠ 0 := by
+      rw [Int.cast_natCast, ne_eq, ZMod.natCast_zmod_eq_zero_iff_dvd]
+      exact fun h => (not_le_of_gt (haq.trans hqp)) (Nat.le_of_dvd ha h)
+    rcases legendreSym.eq_one_or_neg_one p h0 with h | h
+    · exact h
+    · exact False.elim ((not_lt_of_ge (hmin h)) haq)
+  have hprime : q.Prime := by
+    apply Classical.byContradiction
+    intro hn
+    obtain ⟨a, ha, ha2, haq⟩ := Nat.exists_dvd_of_not_prime2 hq2 hn
+    obtain ⟨b, hb⟩ := ha
+    have hb0 : 0 < b := by
+      apply Classical.byContradiction
+      intro h
+      have : b = 0 := Nat.eq_zero_of_not_pos h
+      simp [this] at hb
+      omega
+    have hbq : b < q := by
+      rw [hb]
+      simpa using Nat.mul_lt_mul_of_pos_right (show 1 < a by omega) hb0
+    have he : legendreSym p (q : ℤ) = 1 := by
+      rw [hb, Nat.cast_mul, legendreSym.mul, hres (by omega) haq, hres hb0 hbq, one_mul]
+    simp [P, he] at hq
+  have hqo : Odd q := hprime.odd_of_ne_two (fun h => by simp [P, h, htwo] at hq)
+  exact ⟨q, hprime, hqo, h4q, (jacobiSym.legendreSym.to_jacobiSym p q).symm.trans hq⟩
+
+/-- Extract an unconditional short offset with nonresidue character by scaling
+the least nonresidue by a power of two. This forces `r = 7 (mod 8)`. -/
+theorem exists_dyadic_nonresidue_offset {p : ℕ} (hp : p.Prime)
+    (hp8 : p % 8 = 1) (hp3 : p % 3 = 1) :
+    ∃ q k r : ℕ, q.Prime ∧ 0 < k ∧ 0 < r ∧ r < p ∧ r % 8 = 7 ∧
+      4 * (2 ^ k * q) = p + r ∧ jacobiSym (q : ℤ) r = -1 ∧
+      jacobiSym (p : ℤ) r = -1 := by
+  classical
+  obtain ⟨q, hq, hqo, hqp, hchar⟩ := exists_small_prime_nonresidue hp hp8 hp3
+  have hP : ∃ k : ℕ, p < 4 * (2 ^ k * q) := by
+    refine ⟨p, (Nat.lt_two_pow_self (n := p)).trans_le ?_⟩
+    have h1 := Nat.mul_le_mul_left (2 ^ p) (show 1 ≤ q from hq.pos)
+    have h2 := Nat.mul_le_mul_right (2 ^ p * q) (show 1 ≤ 4 by decide)
+    simpa using (by simpa using h1 : 2 ^ p ≤ 2 ^ p * q).trans (by simpa using h2)
+  let k := Nat.find hP
+  have hk : p < 4 * (2 ^ k * q) := Nat.find_spec hP
+  have hk0 : 0 < k := by
+    apply Classical.byContradiction
+    intro h
+    have he : k = 0 := Nat.eq_zero_of_not_pos h
+    simp [he] at hk
+    omega
+  have hprev : 4 * (2 ^ (k - 1) * q) ≤ p :=
+    Nat.le_of_not_gt (Nat.find_min hP (show k - 1 < k by omega))
+  have hscale : 2 ^ k = 2 * 2 ^ (k - 1) := by
+    conv_lhs => rw [show k = k - 1 + 1 by omega]
+    rw [pow_succ']
+  have h4le : 4 * (2 ^ k * q) ≤ 2 * p := by
+    rw [hscale]
+    calc
+      4 * (2 * 2 ^ (k - 1) * q) = 2 * (4 * (2 ^ (k - 1) * q)) := by ring
+      _ ≤ 2 * p := Nat.mul_le_mul_left _ hprev
+  let r := 4 * (2 ^ k * q) - p
+  have hx : 4 * (2 ^ k * q) = p + r := by dsimp [r]; omega
+  have hr0 : 0 < r := by dsimp [r]; omega
+  have hrp : r < p := by omega
+  have hr8 : r % 8 = 7 := by
+    have h8 : 4 * (2 ^ k * q) = 8 * (2 ^ (k - 1) * q) := by rw [hscale]; ring
+    omega
+  have hr4 : r % 4 = 3 := by omega
+  have hqr : jacobiSym (q : ℤ) r = -1 := by
+    rw [jacobi_cofactor_transport hp8 hr4 hx hq.pos (Nat.dvd_mul_left q (2 ^ k))]
+    exact (jacobiSym.quadratic_reciprocity_one_mod_four (a := p) (b := q)
+      (by omega) hqo).trans hchar
+  have hpr : jacobiSym (p : ℤ) r = -1 := by
+    have hmod : (p : ℤ) ≡ 4 * (2 ^ k * (q : ℤ)) [ZMOD (r : ℤ)] := by
+      apply Int.modEq_iff_dvd.mpr
+      refine ⟨1, ?_⟩
+      have hx' : 4 * (2 ^ k * (q : ℤ)) = (p : ℤ) + r := by exact_mod_cast hx
+      omega
+    have htwo : jacobiSym 2 r = 1 := by
+      rw [jacobiSym.at_two (Nat.odd_iff.mpr (by omega : r % 2 = 1)),
+        ZMod.χ₈_nat_eq_if_mod_eight, hr8]
+      simp [show r % 2 = 1 by omega]
+    have hfour : jacobiSym 4 r = 1 := by
+      rw [show (4 : ℤ) = 2 * 2 by decide, jacobiSym.mul_left, htwo, one_mul]
+    rw [jacobiSym.mod_left' hmod, jacobiSym.mul_left, jacobiSym.mul_left,
+      jacobiSym.pow_left, hfour, htwo, hqr, one_pow, one_mul, one_mul]
+  exact ⟨q, k, r, hq, hk0, hr0, hrp, hr8, hx, hqr, hpr⟩
+
+/-- With one odd prime factor and the indicated signs, a weighted pair
+uses the odd prime on both sides or on neither. Cancel it and the common
+power of two to obtain the exact one-exponent test. -/
+theorem dyadic_nonresidue_weighted_iff {p r q k : ℕ} (hq : q.Prime)
+    (hr : r % 8 = 7) (hc : r.Coprime (2 ^ k * q))
+    (hpr : jacobiSym (p : ℤ) r = -1) (hqr : jacobiSym (q : ℤ) r = -1) :
+    (∃ e f : ℕ, e ∣ 2 ^ k * q ∧ f ∣ 2 ^ k * q ∧ r ∣ p * e + f) ↔
+    (∃ j ≤ k, r ∣ p + 2 ^ j ∨ r ∣ p * 2 ^ j + 1) := by
+  have hro : Odd r := Nat.odd_iff.mpr (by omega)
+  have htwo : jacobiSym 2 r = 1 := by
+    rw [jacobiSym.at_two hro, ZMod.χ₈_nat_eq_if_mod_eight, hr]
+    simp [show r % 2 = 1 by omega]
+  have hneg : jacobiSym (-1) r = -1 := by
+    rw [jacobiSym.at_neg_one hro, ZMod.χ₄_nat_eq_if_mod_four, show r % 4 = 3 by omega]
+    simp [show r % 2 = 1 by omega]
+  have dec {d : ℕ} (hd : d ∣ 2 ^ k * q) :
+      ∃ i ≤ k, ∃ a, a ∣ q ∧ d = 2 ^ i * a := by
+    obtain ⟨s, a, hs, ha, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+    obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp hs
+    exact ⟨i, hi, a, ha, rfl⟩
+  have hsign (i a : ℕ) : jacobiSym ((2 ^ i * a : ℕ) : ℤ) r = jacobiSym (a : ℤ) r := by
+    rw [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, jacobiSym.mul_left, jacobiSym.pow_left,
+      htwo, one_pow, one_mul]
+  constructor
+  · rintro ⟨e, f, he, hf, h⟩
+    have hχ : jacobiSym (f : ℤ) r = jacobiSym (e : ℤ) r := by
+      obtain ⟨t, ht⟩ := h
+      have hm : (-(1 : ℤ) * ((p : ℤ) * (e : ℤ))) ≡ (f : ℤ) [ZMOD (r : ℤ)] := by
+        apply Int.modEq_iff_dvd.mpr
+        refine ⟨(t : ℤ), ?_⟩
+        have htz : (p : ℤ) * (e : ℤ) + (f : ℤ) = (r : ℤ) * (t : ℤ) := by exact_mod_cast ht
+        linarith
+      have heq := jacobiSym.mod_left' hm
+      rw [jacobiSym.mul_left, jacobiSym.mul_left, hneg, hpr] at heq
+      simpa using heq.symm
+    obtain ⟨i, hi, a, ha, rfl⟩ := dec he
+    obtain ⟨j, hj, b, hb, rfl⟩ := dec hf
+    rw [hsign, hsign] at hχ
+    have hab : a = b := by
+      rcases (Nat.dvd_prime hq).mp ha with rfl | rfl <;>
+        rcases (Nat.dvd_prime hq).mp hb with rfl | rfl
+      · rfl
+      · norm_num [hqr, jacobiSym.one_left] at hχ
+      · norm_num [hqr, jacobiSym.one_left] at hχ
+      · rfl
+    subst b
+    have hca := hc.of_dvd_right (ha.trans (Nat.dvd_mul_left q (2 ^ k)))
+    have hd : r ∣ p * 2 ^ i + 2 ^ j := by
+      apply hca.dvd_of_dvd_mul_left
+      convert h using 1
+      ring
+    rcases le_total i j with hij | hji
+    · have hc2 := hc.of_dvd_right ((pow_dvd_pow 2 hij).trans
+        ((pow_dvd_pow 2 hj).trans (Nat.dvd_mul_right (2 ^ k) q)))
+      refine ⟨j - i, by omega, Or.inl (hc2.dvd_of_dvd_mul_left ?_)⟩
+      have ep : 2 ^ i * 2 ^ (j - i) = 2 ^ j := by rw [← pow_add, Nat.add_sub_of_le hij]
+      convert hd using 1
+      rw [mul_add, ep]
+      ring
+    · have hc2 := hc.of_dvd_right ((pow_dvd_pow 2 hji).trans
+        ((pow_dvd_pow 2 hi).trans (Nat.dvd_mul_right (2 ^ k) q)))
+      refine ⟨i - j, by omega, Or.inr (hc2.dvd_of_dvd_mul_left ?_)⟩
+      have ep : 2 ^ j * 2 ^ (i - j) = 2 ^ i := by rw [← pow_add, Nat.add_sub_of_le hji]
+      convert hd using 1
+      rw [mul_add, mul_one, ← mul_left_comm p, ep]
+  · rintro ⟨j, hj, h | h⟩
+    all_goals
+      have hd := (pow_dvd_pow 2 hj).trans (Nat.dvd_mul_right (2 ^ k) q)
+    · exact ⟨1, 2 ^ j, one_dvd _, hd, by simpa using h⟩
+    · exact ⟨2 ^ j, 1, hd, one_dvd _, h⟩
+
 private theorem square_symbol_one {s n r : ℕ} (hs : n = s ^ 2) (hc : n.Coprime r) :
     jacobiSym (n : ℤ) r = 1 := by
   have hsn : s ∣ n := ⟨s, by rw [hs, pow_two]⟩
@@ -5437,6 +5657,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms hard_primes_evade_bounded_templates
 #print axioms erdos_242_iff_rigid_template
 #print axioms jacobi_cofactor_transport
+#print axioms exists_small_prime_nonresidue
+#print axioms exists_dyadic_nonresidue_offset
+#print axioms dyadic_nonresidue_weighted_iff
 #print axioms odd_square_no_primitive_pair
 #print axioms odd_square_coprime_offset_obstruction
 #print axioms square_obstructions_in_one_mod
