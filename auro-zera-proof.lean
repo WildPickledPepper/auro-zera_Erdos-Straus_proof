@@ -7657,6 +7657,104 @@ theorem weighted_short_coefficient_prime {p a u v r s : ℕ}
   obtain ⟨q, hqp, hqa, hqc, _⟩ := weighted_quadratic_nonresidue_bound hp hp8 ha hv hr hrp hq hm
   exact ⟨q, hqp, hqa, hqc⟩
 
+/-- Near the upper endpoint `r=p`, the gap controls the product of the
+coefficient and cofactor. The new parameter is the positive difference
+between the quotient `(p*u+v)/r` and `u`. -/
+theorem weighted_upper_offset_gap {p r a u v : ℕ}
+    (ha : 0 < a) (hu : 2 ≤ u) (hv : 0 < v) (hr : 0 < r) (hrp : r < p)
+    (hx : 4 * a * u * v = p + r) (hd : r ∣ p * u + v) :
+    3 * a * v ≤ 5 * ((p - r) / 2) := by
+  obtain ⟨t, ht⟩ := hd
+  have hut : u < t := by
+    apply Nat.lt_of_mul_lt_mul_left (a := r)
+    rw [← ht]
+    have hlt := Nat.mul_lt_mul_of_pos_right hrp (show 0 < u by omega)
+    omega
+  let k := (p - r) / 2
+  let w := t - u
+  have hw : 0 < w := by dsimp [w]; omega
+  have h2 : (p + r) % 2 = 0 := Nat.mod_eq_zero_of_dvd ⟨2 * a * u * v, by rw [← hx]; ring⟩
+  have hp : p = r + 2 * k := by dsimp [k]; omega
+  have hrt : r * (u + w) = p * u + v := by
+    have he : u + w = t := by dsimp [w]; omega
+    rw [he, ht]
+  have hrw : r * w = 2 * k * u + v := by
+    rw [Nat.mul_add, hp, Nat.add_mul] at hrt
+    omega
+  have hrk : r + k = 2 * a * u * v := by
+    apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 2)
+    calc
+      _ = p + r := by rw [hp]; ring
+      _ = _ := by rw [← hx]; ring
+  let D := 2 * a * u * w - 1
+  have hbig : 1 < 2 * a * u * w := by
+    have hpos : 1 ≤ a * u * w := Nat.succ_le_of_lt (by positivity)
+    have hle := Nat.mul_le_mul_left 2 hpos
+    rw [mul_one] at hle
+    calc 1 < 2 := by decide
+         _ ≤ 2 * (a * u * w) := hle
+         _ = _ := by ring
+  have hD : 0 < D := by dsimp [D]; omega
+  have he : D * v = k * (2 * u + w) := by
+    have hsum : (2 * a * u * w) * v = k * (2 * u + w) + v := by
+      calc
+        _ = (r + k) * w := by rw [hrk]; ring
+        _ = _ := by rw [Nat.add_mul, hrw]; ring
+    have h' : (D + 1) * v = (2 * a * u * w) * v := by
+      dsimp only [D]
+      rw [Nat.sub_add_cancel (by omega : 1 ≤ 2 * a * u * w)]
+    rw [Nat.add_mul, one_mul] at h'
+    omega
+  have hle : 3 * a * (2 * u + w) ≤ 5 * D := by
+    dsimp only [D]
+    zify [show 1 ≤ 2 * a * u * w by omega]
+    have haZ : (1 : ℤ) ≤ a := by exact_mod_cast (show 1 ≤ a from ha)
+    have huZ : (2 : ℤ) ≤ u := by exact_mod_cast hu
+    have hwZ : (1 : ℤ) ≤ w := by exact_mod_cast (show 1 ≤ w from hw)
+    have h1 := mul_nonneg (show (0 : ℤ) ≤ (a : ℤ) * (10 * u - 3) from
+        mul_nonneg (by omega) (by omega))
+      (show (0 : ℤ) ≤ (w : ℤ) - 1 by omega)
+    have h2 : (5 : ℤ) ≤ (a : ℤ) * (4 * u - 3) := by
+      nlinarith [mul_nonneg (show (0 : ℤ) ≤ (a : ℤ) - 1 by omega)
+        (show (0 : ℤ) ≤ (4 * u : ℤ) - 3 by omega)]
+    nlinarith only [h1, h2]
+  refine Nat.le_of_mul_le_mul_left ?_ hD
+  calc
+    D * (3 * a * v) = (3 * a) * (D * v) := by ring
+    _ = k * (3 * a * (2 * u + w)) := by rw [he]; ring
+    _ ≤ k * (5 * D) := Nat.mul_le_mul_left k hle
+    _ = D * (5 * k) := by ring
+
+/-- Any fixed terminal interval of offsets misses the proper weighted
+branch for arbitrarily large primes in the hard class `1 mod 840`. -/
+theorem hard_primes_exclude_weighted_upper_offsets (B N : ℕ) :
+    ∃ p : ℕ, p.Prime ∧ N < p ∧ p % 840 = 1 ∧
+      ∀ a u v r s : ℕ, 0 < a → 2 ≤ u → 0 < v → 0 < r → r < p →
+        p - r ≤ 2 * B → 4 * a * u * v = p + r →
+        r * s = 4 * a * u ^ 2 + 1 → False := by
+  let M := 840 * Nat.factorial (2 * B)
+  have hM : M ≠ 0 := (Nat.mul_pos (by decide) (Nat.factorial_pos _)).ne'
+  obtain ⟨p, hp, hpn, hmod⟩ := Nat.exists_prime_gt_modEq_one N hM
+  have hp840 : p % 840 = 1 := hmod.of_dvd (show 840 ∣ M from Nat.dvd_mul_right _ _)
+  refine ⟨p, hp, hpn, hp840, ?_⟩
+  intro a u v r s ha hu hv hr hrp hgap hx hrs
+  have he : (r * s) * v = (p * u + v) + r * u := by
+    calc
+      _ = (4 * a * u * v) * u + v := by rw [hrs]; ring
+      _ = _ := by rw [hx]; ring
+  have hd : r ∣ p * u + v := (Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)).mpr
+    ⟨s * v, by rw [← he]; ring⟩
+  have h := weighted_upper_offset_gap ha hu hv hr hrp hx hd
+  have hAv : 3 * a ≤ 3 * a * v := by
+    simpa only [mul_one] using Nat.mul_le_mul_left (3 * a) (show 1 ≤ v from hv)
+  have haB : a ≤ 2 * B := by omega
+  obtain ⟨q, hqp, hqa, hqc⟩ := weighted_short_coefficient_prime hp (by omega) ha hv hr hrp hx hrs
+  have hqB := (Nat.le_of_dvd ha hqa).trans haB
+  have hqM : q ∣ M := (Nat.dvd_factorial hqp.pos hqB).trans (Nat.dvd_mul_left _ _)
+  have hqmod : (p : ℤ) ≡ 1 [ZMOD (q : ℤ)] := Int.natCast_modEq_iff.mpr (hmod.of_dvd hqM)
+  rw [jacobiSym.mod_left' hqmod, jacobiSym.one_left] at hqc
+  norm_num at hqc
+
 /-- If a modulator is chosen by `p = k*(s+1)+1`, a nonresidue coefficient
 prime cannot come from `s+1`. It must divide `k*s+1` and see the same
 quadratic character on `k` as on `p`. -/
@@ -8104,6 +8202,8 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_proper_weighted_modulator
 #print axioms weighted_short_side
 #print axioms weighted_short_coefficient_prime
+#print axioms weighted_upper_offset_gap
+#print axioms hard_primes_exclude_weighted_upper_offsets
 #print axioms weighted_coefficient_prime_of_predecessor_modulator
 #print axioms weighted_short_no_square_predecessor
 #print axioms shortSideWeightedModulator_of_rigid_ES
