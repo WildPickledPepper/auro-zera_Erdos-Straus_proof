@@ -3992,6 +3992,105 @@ theorem ed2_failure_restricts_four_shifts {p : ℕ} (hp24 : p % 24 = 1)
   · rintro ⟨d, hd, hm⟩
     exact h (ED2Witness_of_shift24 hu hd hm)
 
+/-- A divisor `7 mod 8` of `p+2` is an ED2 witness, not just an ES witness. -/
+theorem ED2Witness_of_p2_divisor_seven {p r : ℕ} (hd : r ∣ p + 2)
+    (hr : r % 8 = 7) : ED2Witness p := by
+  let a := (r + 1) / 8
+  have ha : 0 < a := by dsimp [a]; omega
+  have he : 8 * a = r + 1 := by dsimp [a]; omega
+  have hq : 4 * a * 2 * 1 - 1 = r := by omega
+  have h16 : 4 * a * 2 ^ 2 = 2 * (r + 1) := by
+    calc
+      _ = 2 * (8 * a) := by ring
+      _ = _ := by rw [he]
+  refine ⟨a, 2, 1, ha, by decide, by decide, ?_⟩
+  rw [hq, h16, show p + 2 * (r + 1) = (p + 2) + 2 * r by ring]
+  exact Nat.dvd_add hd (Nat.dvd_mul_left r 2)
+
+/-- The `u=1, v=2` weighted slice was already covered by ED2. -/
+theorem ED2Witness_of_weighted_unit_cofactor_two {p a r : ℕ}
+    (hp8 : p % 8 = 1) (hx : 8 * a = p + r) (hd : r ∣ 4 * a + 1) :
+    ED2Witness p := by
+  have hr : r % 8 = 7 := by omega
+  have he : 2 * (4 * a + 1) = (p + 2) + r := by omega
+  have h := (Nat.dvd_add_iff_left (dvd_refl r)).mpr (he ▸ Dvd.dvd.mul_left hd 2)
+  exact ED2Witness_of_p2_divisor_seven h hr
+
+/-- The restriction on `p+2` follows from failure of ED2 alone. -/
+theorem ed2_failure_restricts_p2_divisors {p : ℕ} (hp8 : p % 8 = 1)
+    (hno : ¬ ED2Witness p) :
+    ∀ q : ℕ, q ∣ p + 2 → q % 8 = 1 ∨ q % 8 = 3 := by
+  intro q hq
+  have h7 : q % 8 ≠ 7 := fun h => hno (ED2Witness_of_p2_divisor_seven hq h)
+  have h5 : q % 8 ≠ 5 := by
+    intro h
+    obtain ⟨b, hb⟩ := hq
+    have hm := congrArg (fun n : ℕ => n % 8) hb
+    change (p + 2) % 8 = (q * b) % 8 at hm
+    rw [Nat.mul_mod, h] at hm
+    exact hno (ED2Witness_of_p2_divisor_seven ⟨q, hb.trans (mul_comm q b)⟩ (by omega))
+  have ho : q % 2 = 1 := by
+    by_contra he
+    have h2q : 2 ∣ q := Nat.dvd_of_mod_eq_zero (by omega)
+    have hz := Nat.mod_eq_zero_of_dvd (h2q.trans hq)
+    omega
+  omega
+
+private def primeSubproducts : List ℕ → List ℕ
+  | [] => [1]
+  | q :: qs => primeSubproducts qs ++ (primeSubproducts qs).map (q * ·)
+
+private theorem mem_primeSubproducts_of_dvd_prod {qs : List ℕ} {d : ℕ}
+    (hq : ∀ q ∈ qs, q.Prime) (hd : d ∣ qs.prod) : d ∈ primeSubproducts qs := by
+  induction qs generalizing d with
+  | nil =>
+    have he : d = 1 := Nat.dvd_one.mp (by simpa using hd)
+    simp [primeSubproducts, he]
+  | cons q qs ih =>
+    rw [List.prod_cons] at hd
+    obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+    have hq' := hq q (List.mem_cons_self)
+    have hbm := ih (fun q h => hq q (List.mem_cons_of_mem _ h)) hb
+    rcases hq'.eq_one_or_self_of_dvd a ha with he | he
+    · exact List.mem_append_left _ (by simpa [he] using hbm)
+    · exact List.mem_append_right _ (List.mem_map.mpr ⟨b, hbm, by rw [he]⟩)
+
+private theorem no_23_divisor_of_certified_factors {n : ℕ} (qs : List ℕ)
+    (hprod : qs.prod = n) (hpr : ∀ q ∈ qs, q.Prime)
+    (hcheck : (primeSubproducts qs).all (fun d => d % 24 != 23) = true) :
+    ¬ ∃ d : ℕ, d ∣ n ∧ d % 24 = 23 := by
+  rintro ⟨d, hd, hm⟩
+  have hmem := mem_primeSubproducts_of_dvd_prod hpr (hprod.symm ▸ hd)
+  have hc := List.all_eq_true.mp hcheck d hmem
+  simp [hm] at hc
+
+/-- The four mod-24 constraints are compatible, even on a hard residue
+prime: the separate divisor of `p+2` settles this example. -/
+theorem shift24_restrictions_compatible :
+    (1007161 : ℕ).Prime ∧ 1007161 % 840 = 1 ∧
+    (∀ u : ℕ, u ∣ 6 → DivisorResidues24Restricted (1007161 + 24 * u)) ∧
+    ED2Witness 1007161 := by
+  refine ⟨by norm_num, by decide, ?_, ED2Witness_of_p2_divisor_seven
+    (r := 7143) (by decide) (by decide)⟩
+  intro u hu
+  have hu0 : 0 < u := by
+    apply Nat.pos_of_ne_zero
+    intro he
+    simp [he] at hu
+  have hul := Nat.le_of_dvd (by decide : 0 < 6) hu
+  apply divisor_residue_24_restricted_of_no_minus_one (by omega)
+  interval_cases u
+  · exact no_23_divisor_of_certified_factors [5, 201437] (by decide)
+      (by intro q h; simp at h; rcases h with rfl | rfl <;> norm_num) (by decide)
+  · exact no_23_divisor_of_certified_factors [7, 19, 7573] (by decide)
+      (by intro q h; simp at h; rcases h with rfl | rfl | rfl <;> norm_num) (by decide)
+  · exact no_23_divisor_of_certified_factors [17, 179, 331] (by decide)
+      (by intro q h; simp at h; rcases h with rfl | rfl | rfl <;> norm_num) (by decide)
+  · exact False.elim ((by decide : ¬ 4 ∣ 6) hu)
+  · exact False.elim ((by decide : ¬ 5 ∣ 6) hu)
+  · exact no_23_divisor_of_certified_factors [5, 13, 15497] (by decide)
+      (by intro q h; simp at h; rcases h with rfl | rfl | rfl <;> norm_num) (by decide)
+
 /-- An unweighted short-offset witness belongs to ED2. In primitive
 coordinates the ED2 divisor is `4*a*u*t-1`, where `u+v = r*t`. -/
 theorem ED2Witness_of_unweighted_square {p r x d : ℕ} (hp : 0 < p)
@@ -7643,6 +7742,9 @@ theorem erdos_242_of_small_side_cover
 #print axioms ED2Witness_of_unweighted_square
 #print axioms ED2Witness_of_shift24
 #print axioms ed2_failure_restricts_four_shifts
+#print axioms ED2Witness_of_weighted_unit_cofactor_two
+#print axioms ed2_failure_restricts_p2_divisors
+#print axioms shift24_restrictions_compatible
 #print axioms ED2Witness_short_moduli
 #print axioms ed2_iff_small_side
 #print axioms ES_iff_weighted_short_offset_of_not_ED2
