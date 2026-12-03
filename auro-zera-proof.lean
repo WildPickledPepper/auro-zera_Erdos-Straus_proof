@@ -51,14 +51,27 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.NormNum.LegendreSymbol
 import Mathlib.Tactic.NormNum.Prime
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
+import Mathlib.Tactic.ReduceModChar
+import Mathlib.Combinatorics.Additive.CauchyDavenport
+import Mathlib.Data.Fintype.Pigeonhole
+import Mathlib.Data.List.Dedup
+import Mathlib.Data.List.Sort
+import Mathlib.Data.List.Prime
 import Mathlib.Data.Nat.Prime.Basic
+import Mathlib.Data.Nat.Prime.Factorial
 import Mathlib.NumberTheory.SumTwoSquares
 import Mathlib.NumberTheory.PrimesCongruentOne
 import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
 import Mathlib.NumberTheory.LSeries.PrimesInAP
+import Mathlib.NumberTheory.EulerProduct.Basic
+import Mathlib.NumberTheory.Harmonic.Bounds
+import Mathlib.Analysis.Normed.Group.Tannery
+import Mathlib.NumberTheory.LucasPrimality
+import Mathlib.NumberTheory.Pell
 import Mathlib.Data.Nat.GCD.Basic
 import Mathlib.Data.Nat.ModEq
 import Mathlib.Data.Rat.Defs
@@ -3179,9 +3192,10 @@ theorem jacobi_cofactor_transport {p r x a : ℕ} (hp : p % 8 = 1)
 
 /-- In the hard classes the least quadratic nonresidue is a prime below `p/4`.
 The reflections `a ↦ p-a`, `p-2*a`, `p-3*a` preserve its character. -/
-theorem exists_small_prime_nonresidue {p : ℕ} (hp : p.Prime)
+private theorem exists_small_prime_nonresidue_minimal {p : ℕ} (hp : p.Prime)
     (hp8 : p % 8 = 1) (hp3 : p % 3 = 1) :
-    ∃ q : ℕ, q.Prime ∧ Odd q ∧ 4 * q < p ∧ jacobiSym (q : ℤ) p = -1 := by
+    ∃ q : ℕ, q.Prime ∧ Odd q ∧ 4 * q < p ∧ q*q < p ∧ jacobiSym (q : ℤ) p = -1 ∧
+      ∀ a : ℕ, jacobiSym (a : ℤ) p = -1 → q ≤ a := by
   classical
   letI : Fact p.Prime := ⟨hp⟩
   have hp4 : p % 4 = 1 := by omega
@@ -3264,7 +3278,173 @@ theorem exists_small_prime_nonresidue {p : ℕ} (hp : p.Prime)
       rw [hb, Nat.cast_mul, legendreSym.mul, hres (by omega) haq, hres hb0 hbq, one_mul]
     simp [P, he] at hq
   have hqo : Odd q := hprime.odd_of_ne_two (fun h => by simp [P, h, htwo] at hq)
-  exact ⟨q, hprime, hqo, h4q, (jacobiSym.legendreSym.to_jacobiSym p q).symm.trans hq⟩
+  have hqq : q*q < p := by
+    by_contra hn
+    have heq : p ≠ q*q := by
+      intro he
+      have he' : q ∣ p := ⟨q, he⟩
+      exact (show q ≠ p by omega) ((Nat.prime_dvd_prime_iff_eq hprime hp).mp he')
+    have hlt : p < q*q := lt_of_le_of_ne (Nat.le_of_not_gt hn) heq
+    have hq0 : 0 < q := by omega
+    have hk0 : 0 < p/q := Nat.div_pos hqp.le hq0
+    have hkq : p/q < q := (Nat.div_lt_iff_lt_mul hq0).mpr hlt
+    have hrq : p%q < q := Nat.mod_lt p hq0
+    have hprod : (p/q)*q ≤ p := by have := Nat.mod_add_div p q; rw [mul_comm]; omega
+    have hr : p - (p/q)*q = p%q := by have := Nat.mod_add_div p q; rw [mul_comm]; omega
+    have hbad := hreflect hprod (hres hk0 hkq)
+    rw [hr] at hbad
+    have : q ≤ p%q := hmin hbad
+    omega
+  refine ⟨q, hprime, hqo, h4q, hqq, (jacobiSym.legendreSym.to_jacobiSym p q).symm.trans hq, ?_⟩
+  intro a ha
+  exact hmin ((jacobiSym.legendreSym.to_jacobiSym p a).trans ha)
+
+/-- In the hard classes there is a prime quadratic nonresidue below `p/4`. -/
+theorem exists_small_prime_nonresidue {p : ℕ} (hp : p.Prime)
+    (hp8 : p % 8 = 1) (hp3 : p % 3 = 1) :
+    ∃ q : ℕ, q.Prime ∧ Odd q ∧ 4 * q < p ∧ jacobiSym (q : ℤ) p = -1 := by
+  obtain ⟨q, hq, ho, h4, _, hj, _⟩ := exists_small_prime_nonresidue_minimal hp hp8 hp3
+  exact ⟨q, hq, ho, h4, hj⟩
+
+private theorem neg_jacobi_numerator_has_prime_factor {p n : ℕ}
+    (hp : 1 < p) (h : jacobiSym (n : ℤ) p = -1) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ n ∧ jacobiSym (q : ℤ) p = -1 := by
+  revert h
+  induction n using Nat.recOnMul with
+  | h0 =>
+    intro h
+    rw [Nat.cast_zero, jacobiSym.zero_left hp] at h
+    norm_num at h
+  | h1 => simp
+  | hp q hq => exact fun h => ⟨q, hq, dvd_refl q, h⟩
+  | h a b ha hb =>
+    intro h
+    rw [Nat.cast_mul, jacobiSym.mul_left] at h
+    have hfactor : jacobiSym (a : ℤ) p = -1 ∨ jacobiSym (b : ℤ) p = -1 := by
+      simpa only [List.mem_cons, List.not_mem_nil, or_false, eq_comm] using
+        (List.neg_one_mem_of_prod_eq_neg_one
+          (l := [jacobiSym (a : ℤ) p, jacobiSym (b : ℤ) p]) (by simpa using h))
+    rcases hfactor with h | h
+    · obtain ⟨q, hq, hd, hχ⟩ := ha h
+      exact ⟨q, hq, hd.trans (Nat.dvd_mul_right a b), hχ⟩
+    · obtain ⟨q, hq, hd, hχ⟩ := hb h
+      exact ⟨q, hq, hd.trans (Nat.dvd_mul_left b a), hχ⟩
+
+private theorem jacobi_small_residues_one_mod_840 {p : ℕ} (hp : p % 840 = 1) :
+    jacobiSym 2 p = 1 ∧ jacobiSym (3 : ℤ) p = 1 ∧
+      jacobiSym (5 : ℤ) p = 1 ∧ jacobiSym (7 : ℤ) p = 1 := by
+  have hpo : Odd p := Nat.odd_iff.mpr (by omega)
+  have htwo : jacobiSym 2 p = 1 := by
+    rw [jacobiSym.at_two hpo, ZMod.χ₈_nat_eq_if_mod_eight, show p % 8 = 1 by omega]
+    simp [Nat.odd_iff.mp hpo]
+  have hsmall (b : ℕ) (hbo : Odd b) (hb : b ∣ 840) : jacobiSym (b : ℤ) p = 1 := by
+    rw [← jacobiSym.quadratic_reciprocity_one_mod_four (show p % 4 = 1 by omega) hbo]
+    have hp1 : p ≡ 1 [MOD 840] := by simpa [Nat.ModEq] using hp
+    exact (jacobiSym.mod_left' (Int.natCast_modEq_iff.mpr (hp1.of_dvd hb))).trans
+      (jacobiSym.one_left b)
+  exact ⟨htwo, hsmall 3 (by decide) (by decide), hsmall 5 (by decide) (by decide),
+    hsmall 7 (by decide) (by decide)⟩
+
+private theorem shifted_quotient_nonresidue {p q c : ℕ} (hp : p % 4 = 1)
+    (hcq : c * q < p) (hd : 4 ∣ p - c * q)
+    (hfour : jacobiSym (4 : ℤ) p = 1) (hc : jacobiSym (c : ℤ) p = 1)
+    (hq : jacobiSym (q : ℤ) p = -1) :
+    jacobiSym ((((p - c * q) / 4 : ℕ)) : ℤ) p = -1 := by
+  have hpo : Odd p := Nat.odd_iff.mpr (by omega)
+  have he : 4 * ((p - c * q) / 4) = p - c * q := Nat.mul_div_cancel' hd
+  have hmod : (-(c : ℤ) * (q : ℤ)) ≡ ((p - c * q : ℕ) : ℤ) [ZMOD (p : ℤ)] := by
+    apply Int.modEq_iff_dvd.mpr
+    refine ⟨1, ?_⟩
+    rw [Nat.cast_sub hcq.le, Nat.cast_mul]
+    ring
+  have hchar : jacobiSym ((p - c * q : ℕ) : ℤ) p = -1 := by
+    rw [← jacobiSym.mod_left' hmod, neg_mul, jacobiSym.neg _ hpo,
+      ZMod.χ₄_nat_eq_if_mod_four, hp, jacobiSym.mul_left, hc, hq]
+    simp [Nat.odd_iff.mp hpo]
+  rw [← he, Nat.cast_mul] at hchar
+  simpa only [show ((4 : ℕ) : ℤ) = 4 from rfl, jacobiSym.mul_left, hfour, one_mul] using hchar
+
+/-- Two distinct alternative coefficient primes are obtained by factoring
+`(p - c*q)/4` and `(p - (c+4)*q)/4`, starting with a least nonresidue prime.
+This does not assert that either coefficient has the required short divisor. -/
+theorem three_adaptive_nonresidue_coefficients {p : ℕ} (hp : p.Prime) (hp840 : p % 840 = 1)
+    (hp49 : 49 < p) :
+    ∃ q c b d : ℕ, q.Prime ∧ q*q < p ∧ 4*q < p ∧ jacobiSym (q : ℤ) p = -1 ∧
+      (c = 1 ∨ c = 3) ∧ b.Prime ∧ d.Prime ∧ q < b ∧ q < d ∧ b ≠ d ∧
+      4*b < p ∧ 4*d < p ∧ b ∣ (p - c*q)/4 ∧ d ∣ (p - (c+4)*q)/4 ∧
+      jacobiSym (p : ℤ) b = -1 ∧ jacobiSym (p : ℤ) d = -1 := by
+  obtain ⟨q, hq, hqo, hq4, hqq, hqχ, hmin⟩ :=
+    exists_small_prime_nonresidue_minimal hp (by omega) (by omega)
+  obtain ⟨h2, h3, h5, h7⟩ := jacobi_small_residues_one_mod_840 hp840
+  have h4 : jacobiSym (4 : ℤ) p = 1 := by
+    rw [show (4 : ℤ) = 2 * 2 by decide, jacobiSym.mul_left, h2, one_mul]
+  have h7p : 7 * q < p := by
+    by_cases ht : 7 ≤ q
+    · exact (Nat.mul_le_mul_right q ht).trans_lt hqq
+    · omega
+  let c := q % 4
+  have hco : c = 1 ∨ c = 3 := Nat.odd_mod_four_iff.mp (Nat.odd_iff.mp hqo)
+  have hcm : (c * q) % 4 = 1 := by
+    rw [Nat.mul_mod, show q % 4 = c from rfl]
+    rcases hco with h | h <;> rw [h] <;> decide
+  have hdm : ((c+4) * q) % 4 = 1 := by
+    rw [Nat.add_mul, Nat.add_mul_mod_self_left]
+    exact hcm
+  have hC : jacobiSym (c : ℤ) p = 1 := by
+    rcases hco with h | h
+    · rw [h]; exact jacobiSym.one_left p
+    · exact h ▸ h3
+  have hD : jacobiSym ((c+4 : ℕ) : ℤ) p = 1 := by
+    rcases hco with h | h
+    · rw [h]; exact h5
+    · rw [h]; exact h7
+  have hltD : (c+4)*q < p :=
+    (Nat.mul_le_mul_right q (by omega : c+4 ≤ 7)).trans_lt h7p
+  have hltC : c*q < p := (Nat.mul_le_mul_right q (by omega : c ≤ c+4)).trans_lt hltD
+  have hb4 : 4 ∣ p-c*q := by omega
+  have hd4 : 4 ∣ p-(c+4)*q := by omega
+  obtain ⟨b, hb, hbdiv, hbχ⟩ := neg_jacobi_numerator_has_prime_factor hp.one_lt
+    (shifted_quotient_nonresidue (by omega) hltC hb4 h4 hC hqχ)
+  obtain ⟨d, hd, hddiv, hdχ⟩ := neg_jacobi_numerator_has_prime_factor hp.one_lt
+    (shifted_quotient_nonresidue (by omega) hltD hd4 h4 hD hqχ)
+  have hB : b ∣ p-c*q := hbdiv.trans ⟨4, by rw [Nat.mul_comm _ 4, Nat.mul_div_cancel' hb4]⟩
+  have hE : d ∣ p-(c+4)*q := hddiv.trans ⟨4, by rw [Nat.mul_comm _ 4, Nat.mul_div_cancel' hd4]⟩
+  have hqnp : ¬ q ∣ p := fun h =>
+    (show q ≠ p by omega) ((Nat.prime_dvd_prime_iff_eq hq hp).mp h)
+  have hne (i : ℕ) (hi : i*q ≤ p) (hqd : q ∣ p-i*q) : False := by
+    have h := hqd.add (Nat.dvd_mul_left q i)
+    exact hqnp (by simpa only [Nat.sub_add_cancel hi] using h)
+  have hqb : q < b := by
+    have hle := hmin b hbχ
+    exact lt_of_le_of_ne hle (fun he => hne c hltC.le (he ▸ hB))
+  have hqd : q < d := by
+    have hle := hmin d hdχ
+    exact lt_of_le_of_ne hle (fun he => hne (c+4) hltD.le (he ▸ hE))
+  have hbd : b ≠ d := by
+    intro he
+    have hdiff : b ∣ 4 * q := by
+      have hx : p-c*q = (p-(c+4)*q) + 4*q := by
+        rw [Nat.add_mul] at hltD ⊢
+        omega
+      have hh : b ∣ p-(c+4)*q := he.symm ▸ hE
+      have hn := Nat.dvd_sub hB hh
+      have hs : (p-c*q) - (p-(c+4)*q) = 4*q := by omega
+      rwa [hs] at hn
+    rcases hb.dvd_mul.mp hdiff with h | h
+    · have hq2 := hq.two_le
+      have hb2 : b = 2 := (Nat.prime_dvd_prime_iff_eq hb Nat.prime_two).mp
+        ((hb.dvd_mul.mp (show b ∣ 2*2 from h)).elim id id)
+      omega
+    · exact (not_le_of_gt hqb) (Nat.le_of_dvd hq.pos h)
+  have hbo := hb.odd_of_ne_two (by have := hq.two_le; omega)
+  have hdo := hd.odd_of_ne_two (by have := hq.two_le; omega)
+  have hBsize := Nat.le_of_dvd (show 0 < (p-c*q)/4 by omega) hbdiv
+  have hDsize := Nat.le_of_dvd (show 0 < (p-(c+4)*q)/4 by omega) hddiv
+  have hc0 : 0 < c*q := Nat.mul_pos (by omega) hq.pos
+  have hd0 : 0 < (c+4)*q := Nat.mul_pos (by omega) hq.pos
+  exact ⟨q, c, b, d, hq, hqq, hq4, hqχ, hco, hb, hd, hqb, hqd, hbd, by omega, by omega,
+    hbdiv, hddiv, (jacobiSym.quadratic_reciprocity_one_mod_four (by omega) hbo).trans hbχ,
+    (jacobiSym.quadratic_reciprocity_one_mod_four (by omega) hdo).trans hdχ⟩
 
 /-- Extract an unconditional short offset with nonresidue character by scaling
 the least nonresidue by a power of two. This forces `r = 7 (mod 8)`. -/
@@ -4194,6 +4374,150 @@ theorem ED2Witness_short_moduli {p : ℕ} (hp : 3 < p) (hp4 : p % 4 = 1)
     obtain ⟨q, hrp, hq, hqp, hqq, hqr, hbound⟩ := hnorm hv hvu hxe hre
     exact ⟨a, v, t, u, r, q, ha, hv, ht, hvu, hr, hrp, hq, hqp, hxe, hre, hqq, hqr, hbound⟩
 
+/-- Any positive factor pair for a dual divisor gives an ED2 witness. -/
+theorem ED2Witness_of_dual_factors {p d e f : ℕ} (he : 0 < e) (hf : 0 < f)
+    (hA : 4*e*f ∣ d+1) (hB : d ∣ p*f+e) : ED2Witness p := by
+  obtain ⟨a, ha⟩ := hA
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun hz => by simp [hz] at ha)
+  have heq : 4*a*e*f = d+1 := by rw [ha]; ring
+  have hd : 4*a*e*f-1 = d := by omega
+  have hc : d.Coprime f := (Nat.coprime_add_self_right.mpr (Nat.coprime_one_right d)).of_dvd_right
+    ⟨4*a*e, by rw [add_comm, ← heq]; ring⟩
+  have hsum : f*(p+4*a*e^2) = (p*f+e)+d*e := by
+    calc
+      _ = p*f+(4*a*e*f)*e := by ring
+      _ = _ := by rw [heq]; ring
+  refine ⟨a, e, f, ha0, he, hf, ?_⟩
+  rw [hd]
+  exact hc.dvd_of_dvd_mul_left (hsum ▸ (hB.add (Nat.dvd_mul_right d e)))
+
+private theorem dual_line_no_wrap {d u v e f z k : ℕ}
+    (hu2 : 2 ≤ u) (hv2 : 2 ≤ v) (hc : u.Coprime v)
+    (he : 0 < e) (hf : 0 < f) (hk : 0 < k)
+    (hlarge : u*u*v < 4*d) (hprod : 4*e*f*z = d+1)
+    (heq : u*e = v*f+d*k) : False := by
+  have huz : u ≤ d := by
+    have h1 : 4*u ≤ u*u*v := by
+      calc
+        4*u = u*(2*2) := by ring
+        _ ≤ u*(u*v) := Nat.mul_le_mul_left u (Nat.mul_le_mul hu2 hv2)
+        _ = _ := by ring
+    omega
+  have hd : 0 < d := by omega
+  have hz : 1 ≤ z := by
+    by_contra hn
+    have hez : z = 0 := by omega
+    simp [hez] at hprod
+  have hprodle : 4*e*f ≤ d+1 := by
+    have hle := Nat.mul_le_mul_left (4*e*f) hz
+    simpa only [mul_one, hprod] using hle
+  have hde : d ≤ u*e := by
+    have hle := Nat.le_mul_of_pos_right d hk
+    omega
+  have h4kf : 4*k*f ≤ u := by
+    by_contra hn
+    have hle : (u+1)*d ≤ (4*k*f)*d :=
+      Nat.mul_le_mul_right d (by omega)
+    have hp : u*(d+1) ≥ u*(4*e*f) := Nat.mul_le_mul_left u hprodle
+    have hmul := congrArg (fun n : ℕ => n*(4*f)) heq
+    have hpos : 0 < 4*(v*f)*f := by positivity
+    have h' : u*e*(4*f) = (v*f+d*k)*(4*f) := hmul
+    nlinarith only [hle, hp, h', hpos, huz]
+  have h4f : 4*f ≤ 4*k*f := by
+    calc
+      _ = (4*f)*1 := by ring
+      _ ≤ (4*f)*k := Nat.mul_le_mul_left _ hk
+      _ = _ := by ring
+  have h4k : 4*k ≤ 4*k*f := Nat.le_mul_of_pos_right _ hf
+  have huv : u*v < 4*e := by
+    apply Nat.lt_of_mul_lt_mul_left (a := u)
+    calc
+      u*(u*v) = u*u*v := by ring
+      _ < 4*d := hlarge
+      _ ≤ u*(4*e) := by
+        rw [show u*(4*e) = 4*(u*e) by ring]
+        exact Nat.mul_le_mul_left _ hde
+  have hvfl : v*f < e := by
+    have hl := Nat.mul_le_mul_right v (h4f.trans h4kf)
+    rw [show 4*f*v = 4*(v*f) by ring] at hl
+    omega
+  have hkl : k < e := by
+    have hl := (h4k.trans h4kf).trans (Nat.le_mul_of_pos_right u (by omega : 0 < v))
+    omega
+  have hprod' : d+1 = 4*e*f*z := hprod.symm
+  have hE : u*e+k = v*f+(4*f*z*k)*e := by
+    have hh := congrArg (fun n : ℕ => n*k) hprod'
+    have hh' : (d+1)*k = (4*e*f*z)*k := hh
+    nlinarith only [hh', heq]
+  have hkEq : k = v*f := by
+    have hm := congrArg (fun n : ℕ => n%e) hE
+    change (u*e+k)%e = (v*f+(4*f*z*k)*e)%e at hm
+    rw [Nat.add_mod (u*e), Nat.add_mod (v*f), Nat.mul_mod_left, Nat.mul_mod_left,
+      zero_add, add_zero, Nat.mod_mod, Nat.mod_mod,
+      Nat.mod_eq_of_lt hkl, Nat.mod_eq_of_lt hvfl] at hm
+    exact hm
+  rw [hkEq] at hE
+  have hEq : u*e = (4*f*z*(v*f))*e := by omega
+  have huvD : v ∣ u := ⟨4*f*z*f, by rw [Nat.eq_of_mul_eq_mul_right he hEq]; ring⟩
+  exact (not_le_of_gt (show 1 < v by omega))
+    (Nat.le_of_dvd (by decide : 0 < 1) (hc.symm.dvd_of_dvd_mul_left (by simpa using huvD)))
+
+/-- For large divisors on a coprime linear slice, testing other dual factors
+cannot improve the class `-1 mod 4uv`. -/
+theorem dual_on_linear_slice_iff {p d u v : ℕ} (hu : 2 ≤ u) (hv : 2 ≤ v)
+    (hc : u.Coprime v) (hU : u*u*v < 4*d) (hV : v*v*u < 4*d) (hd : d ∣ p*u+v) :
+    (∃ e f : ℕ, 0 < e ∧ 0 < f ∧ 4*e*f ∣ d+1 ∧ d ∣ p*f+e) ↔ 4*u*v ∣ d+1 := by
+  refine ⟨?_, fun h => ⟨v, u, by omega, by omega, by simpa only [mul_assoc, mul_comm v u] using h, hd⟩⟩
+  rintro ⟨e, f, he, hf, hA, hB⟩
+  have hm : u*e ≡ v*f [MOD d] := by
+    have h1 : u*(p*f+e) ≡ 0 [MOD d] := (hB.mul_left u).modEq_zero_nat
+    have h2 : f*(p*u+v) ≡ 0 [MOD d] := (hd.mul_left f).modEq_zero_nat
+    have h1' : p*u*f+u*e = u*(p*f+e) := by ring
+    have h2' : p*u*f+v*f = f*(p*u+v) := by ring
+    exact Nat.ModEq.add_left_cancel' (p*u*f) ((h1' ▸ h1).trans (h2' ▸ h2).symm)
+  have hE : u*e = v*f := by
+    obtain ⟨z, hz⟩ := hA
+    rcases lt_trichotomy (u*e) (v*f) with h | h | h
+    · obtain ⟨k, hk⟩ := (Nat.modEq_iff_dvd' h.le).mp hm
+      have hk0 : 0 < k := Nat.pos_of_ne_zero (fun eq => by simp [eq] at hk; omega)
+      exact False.elim (dual_line_no_wrap hv hu hc.symm hf he hk0 hV
+        (by rw [show 4*f*e*z = 4*e*f*z by ring, ← hz]) (by omega))
+    · exact h
+    · obtain ⟨k, hk⟩ := (Nat.modEq_iff_dvd' h.le).mp hm.symm
+      have hk0 : 0 < k := Nat.pos_of_ne_zero (fun eq => by simp [eq] at hk; omega)
+      exact False.elim (dual_line_no_wrap hu hv hc he hf hk0 hU hz.symm (by omega))
+  have hef : v ∣ e := hc.symm.dvd_of_dvd_mul_left (hE ▸ Nat.dvd_mul_right v f)
+  obtain ⟨k, hk⟩ := hef
+  have hF : f = u*k := by
+    apply Nat.eq_of_mul_eq_mul_left (by omega : 0 < v)
+    calc
+      v*f = u*e := hE.symm
+      _ = v*(u*k) := by rw [hk]; ring
+  exact (show 4*u*v ∣ 4*e*f from ⟨k*k, by rw [hk, hF]; ring⟩).trans hA
+
+/-- An aligned weighted pair already gives a dual ED2 witness. -/
+theorem weighted_line_predecessor_to_ED2 {p a r u v : ℕ} (hp : 0 < p)
+    (hu : 0 < u) (hv : 0 < v) (hx : 4*a*u*v = p+r) (hr : r ∣ p*u+v)
+    (hpre : 4*u*v ∣ p-1) : ED2Witness p := by
+  have hsum : 4*u*v ∣ (p-1)+(r+1) := by
+    rw [show (p-1)+(r+1) = p+r by omega, ← hx]
+    exact ⟨a, by ring⟩
+  have hd := (Nat.dvd_add_iff_right hpre).mpr hsum
+  exact ED2Witness_of_dual_factors hv hu (by simpa only [mul_assoc, mul_comm v u] using hd) hr
+
+/-- On the `1 mod 4*B!` fibre, no bounded weighted cofactor product can
+supply a witness outside ED2, even with unrestricted coefficient and offset. -/
+theorem weighted_line_factorial_escape {p B a r u v : ℕ} (hp : 0 < p)
+    (hpM : p ≡ 1 [MOD 4*B.factorial]) (hED : ¬ ED2Witness p)
+    (hu : 0 < u) (hv : 0 < v) (hx : 4*a*u*v = p+r) (hr : r ∣ p*u+v) : B < u*v := by
+  by_contra hn
+  have hfact : u*v ∣ B.factorial := Nat.dvd_factorial (Nat.mul_pos hu hv) (by omega)
+  have hper : 4*u*v ∣ 4*B.factorial := by
+    rw [mul_assoc]
+    exact Nat.mul_dvd_mul_left 4 hfact
+  have hpre : 4*u*v ∣ p-1 := (Nat.modEq_iff_dvd' hp).mp (hpM.of_dvd hper).symm
+  exact hED (weighted_line_predecessor_to_ED2 hp hu hv hx hr hpre)
+
 def SmallOffsetED2 (p : ℕ) : Prop :=
   ∃ r x d : ℕ, 0 < r ∧ r < p ∧ r * (r - 1) ≤ 2 * p ∧ 4 * x = p + r ∧
     0 < d ∧ d ∣ x ^ 2 ∧ r ∣ x + d
@@ -4276,6 +4600,50 @@ modulo `4*a*v`. The modulus and the quadratic depend on the same parameters. -/
 def WeightedQuadraticWitness (p : ℕ) : Prop :=
   ∃ a v r : ℕ, 0 < a ∧ 1 < v ∧ 0 < r ∧ r < p ∧
     r ∣ p ^ 2 + 4 * a * v ^ 2 ∧ 4 * a * v ∣ p + r
+
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 0 in
+private theorem least_nonresidue_3361_grid : ∀ m : Fin 153, ∀ c : Fin 13,
+    77 ≤ m.val → 0 < c.val → c.val ∣ m.val →
+    (1 < c.val → ¬ (44 * m.val - 3361) ∣ (3361 ^ 2 + 44 * c.val ^ 2)) ∧
+    (1 < m.val / c.val → ¬ (44 * m.val - 3361) ∣ (3361 ^ 2 + 44 * (m.val / c.val) ^ 2)) := by
+  decide
+
+private theorem no_quadratic_coefficient_11_at_3361 : ¬ ∃ v r : ℕ,
+    1 < v ∧ 0 < r ∧ r < 3361 ∧
+    r ∣ 3361 ^ 2 + 4 * 11 * v ^ 2 ∧ 4 * 11 * v ∣ 3361 + r := by
+  rintro ⟨v, r, hv, hr, hrp, hq, ⟨u, hu⟩⟩
+  let m := u * v
+  have hm : 44 * m = 3361 + r := by dsimp [m]; rw [hu]; ring
+  have hml : 77 ≤ m := by omega
+  have hmh : m < 153 := by omega
+  have hrr : r = 44 * m - 3361 := by omega
+  have hu0 : 0 < u := Nat.pos_of_ne_zero (fun e => by simp [e] at hu)
+  by_cases hv' : v < 13
+  · exact (least_nonresidue_3361_grid ⟨m, hmh⟩ ⟨v, hv'⟩ hml
+      (Nat.zero_lt_of_lt hv) (Nat.dvd_mul_left _ _)).1 hv (hrr ▸ hq)
+  · have hu' : u < 13 := by
+      by_contra hn
+      have hle := Nat.mul_le_mul (Nat.le_of_not_gt hn) (Nat.le_of_not_gt hv')
+      change 169 ≤ m at hle
+      exact (Nat.not_le_of_gt (hmh.trans (by decide : 153 < 169))) hle
+    have hmv : m / u = v := by dsimp [m]; exact Nat.mul_div_cancel_left _ hu0
+    exact (least_nonresidue_3361_grid ⟨m, hmh⟩ ⟨u, hu'⟩ hml hu0
+        (Nat.dvd_mul_right _ _)).2 (by simpa [hmv] using hv) (by simpa [hmv, ← hrr] using hq)
+
+/-- Choosing the least quadratic nonresidue as the entire coefficient is
+not sufficient, even when another prime coefficient gives a short witness. -/
+theorem least_nonresidue_coefficient_counterexample :
+    Nat.Prime 3361 ∧ 3361 % 840 = 1 ∧ Nat.Prime 11 ∧ jacobiSym 11 3361 = -1 ∧
+    (∀ a : ℕ, a < 11 → jacobiSym (a : ℤ) 3361 ≠ -1) ∧
+    (¬ ∃ v r : ℕ, 1 < v ∧ 0 < r ∧ r < 3361 ∧
+      r ∣ 3361 ^ 2 + 4 * 11 * v ^ 2 ∧ 4 * 11 * v ∣ 3361 + r) ∧
+    WeightedQuadraticWitness 3361 := by
+  refine ⟨by norm_num, by decide, by decide, by norm_num, ?_,
+    no_quadratic_coefficient_11_at_3361, ⟨13, 8, 383, by decide, by decide, by decide,
+      by decide, by decide, by decide⟩⟩
+  intro a ha
+  interval_cases a <;> norm_num
 
 private theorem quadratic_shift_modEq (p r n : ℕ) :
     (p + r) ^ 2 + n ≡ p ^ 2 + n [MOD r] :=
@@ -4427,6 +4795,127 @@ theorem weighted_quadratic_nonresidue_bound {p a v r : ℕ} (hp : p.Prime)
         exact Nat.mul_lt_mul_of_lt_of_le hav hav.le hp.pos
   exact ⟨q, hqp, hqa, hqc,
     (Nat.mul_le_mul_right _ (Nat.le_of_dvd ha hqa)).trans_lt hb⟩
+
+private theorem jacobi_neg_shift_flip {q b : ℕ} (hq : Odd q) (hb : b % 4 = 3) :
+    jacobiSym (-(b : ℤ)) q = jacobiSym (q : ℤ) b := by
+  have hb2 : b % 2 = 1 := by omega
+  have hq2 := Nat.odd_iff.mp hq
+  have h := jacobiSym.quadratic_reciprocity_if hb2 hq2
+  rw [show -(b : ℤ) = -1 * (b : ℤ) by ring, jacobiSym.mul_left,
+    jacobiSym.at_neg_one hq, ZMod.χ₄_nat_eq_if_mod_four, ← h]
+  rcases Nat.odd_mod_four_iff.mp hq2 with h1 | h3
+  · simp [hb, h1, hq2]
+  · simp [hb, h3, hq2]
+
+private theorem jacobi_of_shift_dvd (p q b : ℕ) (h : q ∣ p + b) :
+    jacobiSym (p : ℤ) q = jacobiSym (-(b : ℤ)) q := by
+  apply jacobiSym.mod_left'
+  have hd : (q : ℤ) ∣ (p : ℤ) + (b : ℤ) := by exact_mod_cast h
+  apply Int.ModEq.symm
+  exact Int.modEq_iff_dvd.mpr (by simpa only [sub_neg_eq_add] using hd)
+
+/-- Even when the prime factor is selected adaptively, the indicated nearby
+integers cannot supply a negative-character coefficient on the residual branch. -/
+theorem residual_one_mod_840_nearby_prime_character {p q : ℕ} (hp : RigidPrime p)
+    (hp840 : p % 840 = 1) (he : ¬ ED2Witness p) (hq : q.Prime)
+    (hd : q ∣ p - 1 ∨ q ∣ p + 1 ∨ q ∣ p + 2 ∨ q ∣ p + 3 ∨ q ∣ p + 4 ∨ q ∣ p + 7) :
+    jacobiSym (p : ℤ) q = 1 := by
+  rcases hq.eq_two_or_odd' with rfl | hodd
+  · exact (jacobiSym.mod_left' (by omega : (p : ℤ) % 2 = 1 % 2)).trans (jacobiSym.one_left 2)
+  have hq2 := Nat.odd_iff.mp hodd
+  have hcop := (Nat.coprime_two_right.mpr hodd).pow_right 2
+  change q.Coprime 4 at hcop
+  have hneg : q % 4 = 1 → jacobiSym (-1) q = 1 := by
+    intro h
+    rw [jacobiSym.at_neg_one hodd, ZMod.χ₄_nat_eq_if_mod_four, h]
+    simp [hq2]
+  rcases hd with h | h | h | h | h | h
+  · have hZ : (q : ℤ) ∣ (p : ℤ) - 1 := by
+      change (q : ℤ) ∣ (p : ℤ) - ((1 : ℕ) : ℤ)
+      rw [← Int.ofNat_sub (show 1 ≤ p from hp.1.pos)]
+      exact_mod_cast h
+    exact (jacobiSym.mod_left' (Int.modEq_iff_dvd.mpr hZ).symm).trans (jacobiSym.one_left q)
+  · have hq4 : q % 4 = 1 := by
+      rcases Nat.odd_mod_four_iff.mp hq2 with h1 | h3
+      · exact h1
+      · exfalso
+        let a := (q + 1) / 4
+        have ha : 4 * a = q + 1 := by dsimp [a]; omega
+        have hqa : q ∣ p + 4 * a := by
+          rw [ha, show p + (q + 1) = (p + 1) + q by ring]
+          exact h.add (dvd_refl q)
+        apply hp.2.2.2.1 a q (by omega) hqa
+        rw [ha, Nat.mod_eq_of_lt (show q < q + 1 by omega)]
+        omega
+    exact (jacobi_of_shift_dvd p q 1 h).trans (hneg hq4)
+  · obtain h1 | h3 := ed2_failure_restricts_p2_divisors (by omega : p % 8 = 1) he q h
+    all_goals
+      rw [jacobi_of_shift_dvd p q 2 h]
+      change jacobiSym (-2 : ℤ) q = 1
+      rw [show -(2 : ℤ) = -1 * 2 by norm_num,
+        jacobiSym.mul_left, jacobiSym.at_neg_one hodd, jacobiSym.at_two hodd,
+        ZMod.χ₄_nat_eq_if_mod_four, ZMod.χ₈_nat_eq_if_mod_eight]
+    · have h4 : q % 4 = 1 := by omega
+      simp [hq2, h4, h1]
+    · have h4 : q % 4 = 3 := by omega
+      simp [hq2, h4, h3]
+  · have hqx : q ∣ (p + 3) / 4 := hcop.dvd_of_dvd_mul_left (by
+      rwa [Nat.mul_div_cancel' (by omega : 4 ∣ p + 3)])
+    have hq3 : q % 3 = 1 := by
+      have hn0 : q % 3 ≠ 0 := fun h0 => by
+        have hh := Nat.dvd_iff_mod_eq_zero.mp ((Nat.dvd_of_mod_eq_zero h0).trans h)
+        omega
+      have hn2 : q % 3 ≠ 2 := fun h2 =>
+        hp.2.2.2.2.1 3 q (by decide) (Dvd.dvd.mul_left hqx p)
+          (Nat.dvd_of_mod_eq_zero (by omega))
+      omega
+    rw [jacobi_of_shift_dvd p q 3 h, jacobi_neg_shift_flip hodd (show 3 % 4 = 3 by decide),
+      jacobiSym.mod_left _ 3]
+    rw [← Int.natCast_mod, hq3]
+    exact jacobiSym.one_left 3
+  · have hq4 : q % 4 = 1 := by
+      rcases Nat.odd_mod_four_iff.mp hq2 with h1 | h3
+      · exact h1
+      · exact False.elim (hp.2.2.2.1 1 q (by decide) h h3)
+    rw [jacobi_of_shift_dvd p q 4 h]
+    change jacobiSym (-4 : ℤ) q = 1
+    rw [show -(4 : ℤ) = -1 * (2 ^ 2) by norm_num,
+      jacobiSym.mul_left, hneg hq4, one_mul]
+    exact square_symbol_one (s := 2) (by decide) (Nat.coprime_two_left.mpr hodd |>.pow_left 2)
+  · have hqx : q ∣ (p + 7) / 4 := hcop.dvd_of_dvd_mul_left (by
+      rwa [Nat.mul_div_cancel' (by omega : 4 ∣ p + 7)])
+    have hn0 : q % 7 ≠ 0 := fun h0 => by
+      have hh := Nat.dvd_iff_mod_eq_zero.mp ((Nat.dvd_of_mod_eq_zero h0).trans h)
+      omega
+    have hn : ¬ (q % 7 = 3 ∨ q % 7 = 5 ∨ q % 7 = 6) := by
+      intro hn
+      obtain ⟨d, hd, hrd⟩ := ed1_offset7_of_nonresidue (by omega : p % 56 = 1) hq hqx hn
+      exact hp.2.2.2.2.1 7 d (by decide) hd hrd
+    have hqr : q % 7 = 1 ∨ q % 7 = 2 ∨ q % 7 = 4 := by omega
+    rw [jacobi_of_shift_dvd p q 7 h, jacobi_neg_shift_flip hodd (show 7 % 4 = 3 by decide),
+      jacobiSym.mod_left _ 7]
+    rw [← Int.natCast_mod]
+    rcases hqr with h1 | h2 | h4
+    · rw [h1]; norm_num [jacobiSym.one_left]
+    · rw [h2]; norm_num
+    · rw [h4]; norm_num
+
+/-- On the residual class `1 mod 840`, no short quadratic construction can
+source all its coefficient primes from these nearby factorizations. -/
+theorem residual_one_mod_840_weighted_coefficient_escapes {p a v r : ℕ}
+    (hp : RigidPrime p) (hp840 : p % 840 = 1) (he : ¬ ED2Witness p)
+    (ha : 0 < a) (hv : 0 < v) (hr : 0 < r) (hrp : r < p)
+    (hQ : r ∣ p ^ 2 + 4 * a * v ^ 2) (hM : 4 * a * v ∣ p + r) :
+    ∃ q : ℕ, q.Prime ∧ q ∣ a ∧ jacobiSym (p : ℤ) q = -1 ∧
+      ¬ q ∣ (p - 1) * (p + 1) * (p + 2) * (p + 3) * (p + 4) * (p + 7) := by
+  obtain ⟨q, hq, hqa, hneg, _⟩ :=
+    weighted_quadratic_nonresidue_bound hp.1 (by omega) ha hv hr hrp hQ hM
+  refine ⟨q, hq, hqa, hneg, ?_⟩
+  intro hd
+  simp only [hq.dvd_mul] at hd
+  have hc := residual_one_mod_840_nearby_prime_character hp hp840 he hq (by tauto)
+  rw [hc] at hneg
+  norm_num at hneg
 
 /-- Even with free `v` and `r`, bounding the prime factors of `a` cannot
 give a universal construction in the class `1 mod 840`. -/
@@ -5835,6 +6324,1005 @@ theorem erdos_242_lt_120120 (n : ℕ) (hn : 2 < n) (hb : n < 120120) :
   have hk0 : 0 < k := Nat.pos_of_ne_zero (fun h => by rw [h, mul_zero] at hk; omega)
   rw [hk]
   exact ES_scale (ES_prime_lt_120120 hp (hpn.trans_lt hb)) hp.pos hk0
+
+/-- Every prime factor of a counterexample lies beyond the certified block. -/
+theorem exceptional_prime_factor_ge_block {n q : ℕ} (hn : 1 < n) (hno : ¬ ES n)
+    (hq : q.Prime) (hqd : q ∣ n) : 120120 ≤ q := by
+  obtain ⟨a, ha⟩ := hqd
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun h => by simp [h] at ha; omega)
+  apply Nat.le_of_not_gt
+  intro hlt
+  exact hno (ha ▸ ES_scale (ES_prime_lt_120120 hq hlt) hq.pos ha0)
+
+theorem exceptional_coprime_block_factorial {n : ℕ} (hn : 1 < n) (hno : ¬ ES n) :
+    n.Coprime (120119 : ℕ).factorial := by
+  have hp : n.minFac.Prime := Nat.minFac_prime (by omega)
+  have hge := exceptional_prime_factor_ge_block hn hno hp (Nat.minFac_dvd n)
+  exact (Nat.coprime_factorial_iff (by omega)).mpr (by omega)
+
+/-- The prime block also certifies every composite input below its square. -/
+theorem erdos_242_composite_lt_block_square {n : ℕ} (hn : 2 < n) (hc : ¬ n.Prime)
+    (hbound : n < (120120 : ℕ) ^ 2) :
+    ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z := by
+  apply ES_ordered hn
+  apply Classical.byContradiction
+  intro hno
+  have hp : n.minFac.Prime := Nat.minFac_prime (by omega)
+  have hge := exceptional_prime_factor_ge_block (by omega) hno hp (Nat.minFac_dvd n)
+  exact (not_le_of_gt hbound)
+    ((Nat.pow_le_pow_left hge 2).trans (Nat.minFac_sq_le_self (by omega) hc))
+
+private theorem hard840_product_closed {a b : ℕ} (ha : a ∈ hard840) (hb : b ∈ hard840) :
+    (a * b) % 840 ∈ hard840 := by
+  simp [hard840] at ha hb
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases hb with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+private theorem hard840_prod_residues (xs : List ℕ) (h : ∀ q ∈ xs, q % 840 ∈ hard840) :
+    xs.prod % 840 ∈ hard840 := by
+  induction xs with
+  | nil => decide
+  | cons q xs ih =>
+    rw [List.prod_cons, Nat.mul_mod q xs.prod 840]
+    exact hard840_product_closed (h q List.mem_cons_self)
+      (ih (fun x hx => h x (List.mem_cons_of_mem _ hx)))
+
+theorem exceptional_integer_hard840 {n : ℕ} (hn : 1 < n) (hno : ¬ ES n) :
+    n % 840 = 1 ∨ n % 840 = 121 ∨ n % 840 = 169 ∨
+      n % 840 = 289 ∨ n % 840 = 361 ∨ n % 840 = 529 := by
+  have hprod : n.primeFactorsList.prod = n := Nat.prod_primeFactorsList (by omega)
+  have hm := hard840_prod_residues n.primeFactorsList (by
+    intro q hq
+    have hp := Nat.prime_of_mem_primeFactorsList hq
+    have hqd := Nat.dvd_of_mem_primeFactorsList hq
+    simpa [hard840] using (exceptional_factors_rigid n hn hno q hp hqd).2.2.1)
+  simpa [hprod, hard840] using hm
+
+/-- The natural inputs in the interval `[2,X)` for which no decomposition exists. -/
+noncomputable def exceptionalInRange (X : ℕ) : Finset ℕ := by
+  classical
+  exact (Finset.range X).filter (fun n => 1 < n ∧ ¬ ES n)
+
+/-- Periodic upper bound on the number of exceptions, with any finite
+coprimality sieve supported on the certified prime block. -/
+theorem exceptional_integer_count_bound {M : ℕ} (hM : 0 < M) (h840 : 840 ∣ M)
+    (hMF : M ∣ (120119 : ℕ).factorial) (X : ℕ) :
+    (exceptionalInRange X).card ≤ (X / M + 1) *
+      ((Finset.range M).filter (fun r => r % 840 ∈ hard840 ∧ r.Coprime M)).card := by
+  classical
+  let R := (Finset.range M).filter (fun r => r % 840 ∈ hard840 ∧ r.Coprime M)
+  have hin : ∀ n ∈ exceptionalInRange X, (n / M, n % M) ∈ (Finset.range (X / M + 1)).product R := by
+    intro n hn
+    obtain ⟨hnX, hn1, hno⟩ := Finset.mem_filter.mp hn
+    have hlt := Finset.mem_range.mp hnX
+    have hC := (exceptional_coprime_block_factorial hn1 hno).of_dvd_right hMF
+    have hR : (n % M).Coprime M := by
+      change (n % M).gcd M = 1
+      rw [(Nat.mod_modEq n M).gcd_eq]
+      exact hC.gcd_eq_one
+    refine Finset.mem_product.mpr ⟨Finset.mem_range.mpr
+      (Nat.lt_succ_of_le (Nat.div_le_div_right hlt.le)), Finset.mem_filter.mpr
+      ⟨Finset.mem_range.mpr (Nat.mod_lt _ hM), ?_, hR⟩⟩
+    rw [Nat.mod_mod_of_dvd _ h840]
+    simpa [hard840] using exceptional_integer_hard840 hn1 hno
+  have hinj : (↑(exceptionalInRange X) : Set ℕ).InjOn (fun n => (n / M, n % M)) := by
+    intro a _ b _ h
+    have hq := congrArg Prod.fst h
+    have hr := congrArg Prod.snd h
+    change a / M = b / M at hq
+    change a % M = b % M at hr
+    calc
+      a = a % M + M * (a / M) := (Nat.mod_add_div a M).symm
+      _ = b % M + M * (b / M) := by rw [hr, hq]
+      _ = b := Nat.mod_add_div _ _
+  calc
+    _ ≤ ((Finset.range (X / M + 1)).product R).card :=
+      Finset.card_le_card_of_injOn (fun n => (n / M, n % M)) hin hinj
+    _ = (Finset.range (X / M + 1)).card * R.card :=
+      Finset.card_product _ _
+    _ = _ := by rw [Finset.card_range]
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+theorem exceptional_integer_count_bound_840 (X : ℕ) :
+    (exceptionalInRange X).card ≤ (X / 840 + 1) * 6 := by
+  have h := exceptional_integer_count_bound (M := 840) (by decide) (dvd_refl _)
+    (Nat.dvd_factorial (by decide) (by decide)) X
+  have hcard : ((Finset.range 840).filter
+    (fun r => r % 840 ∈ hard840 ∧ r.Coprime 840)).card = 6 := by decide
+  rwa [hcard] at h
+
+section ExceptionalDensity
+
+open Filter Set Topology ArithmeticFunction
+open scoped BigOperators
+
+private theorem not_summable_prime_two_mod_three :
+    ¬ Summable (fun n : ℕ => if n.Prime ∧ n % 3 = 2 then (1 : ℝ) / n else 0) := by
+  classical
+  intro hsum
+  let a : ZMod 3 := 2
+  let R := vonMangoldt.residueClass a
+  let F (x : ℝ) (n : ℕ) := (x - 1) * (R n / (n : ℝ) ^ x)
+  let G (n : ℕ) := (if n.Prime ∧ n % 3 = 2 then (1 : ℝ) / n else 0) +
+    (if n.Prime then 0 else R n) / n
+  have hG : Summable G := hsum.add (vonMangoldt.summable_residueClass_non_primes_div a)
+  have hcont (n : ℕ) : Tendsto (fun x => F x n) (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+    by_cases hn : n = 0
+    · subst n
+      have hzero : ∀ x : ℝ, F x 0 = 0 := by intro x; simp [F, R]
+      simpa only [hzero] using (tendsto_const_nhds :
+        Tendsto (fun _ : ℝ => (0 : ℝ)) (𝓝[>] (1 : ℝ)) (𝓝 0))
+    · have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast hn
+      have hRpow : ContinuousAt (fun x : ℝ => (n : ℝ) ^ x) 1 :=
+        Real.continuousAt_const_rpow hnR
+      have hF : ContinuousAt (fun x : ℝ => F x n) 1 := by
+        exact (continuousAt_id.sub continuousAt_const).mul
+          (continuousAt_const.div hRpow (by simpa using hnR))
+      have ht := hF.continuousWithinAt (s := Set.Ioi (1 : ℝ))
+      simpa [F, ContinuousWithinAt] using ht
+  have hI : ∀ᶠ x in 𝓝[>] (1 : ℝ), x ∈ Ioc (1 : ℝ) 2 := by
+    have hleft : ∀ᶠ x in 𝓝[>] (1 : ℝ), 1 < x := self_mem_nhdsWithin
+    have hright : ∀ᶠ x in 𝓝[>] (1 : ℝ), x < 2 :=
+      (gt_mem_nhds (by norm_num : (1 : ℝ) < 2)).filter_mono nhdsWithin_le_nhds
+    exact (hleft.and hright).mono (fun x hx => ⟨hx.1, hx.2.le⟩)
+  have hbound : ∀ᶠ x in 𝓝[>] (1 : ℝ), ∀ n, ‖F x n‖ ≤ G n := hI.mono (by
+    intro x hx n
+    have hR : 0 ≤ R n := vonMangoldt.residueClass_nonneg a n
+    have hx0 : 0 ≤ x - 1 := sub_nonneg.mpr hx.1.le
+    rw [Real.norm_eq_abs, abs_of_nonneg (by dsimp [F]; positivity)]
+    by_cases hn : n.Prime
+    · have hnR : (0 : ℝ) < n := by exact_mod_cast hn.pos
+      by_cases hmod : n % 3 = 2
+      · have hcast : (n : ZMod 3) = a := (ZMod.natCast_eq_natCast_iff n 2 3).mpr hmod
+        have hRn : R n = Real.log n := by
+          simp [R, vonMangoldt.residueClass, hcast, vonMangoldt_apply_prime hn]
+        have hkey : (x - 1) * Real.log n ≤ (n : ℝ) ^ (x - 1) := by
+          have he := Real.log_le_sub_one_of_pos (Real.rpow_pos_of_pos hnR (x - 1))
+          rw [Real.log_rpow hnR] at he
+          linarith
+        have he : (n : ℝ) ^ x = (n : ℝ) * (n : ℝ) ^ (x - 1) := by
+          nth_rw 2 [← Real.rpow_one (n : ℝ)]
+          rw [← Real.rpow_add hnR]
+          congr 1; linarith
+        dsimp [F, G]
+        rw [hRn, if_pos ⟨hn, hmod⟩, if_pos hn, zero_div, add_zero, ← mul_div_assoc, he]
+        apply (div_le_div_iff₀ (mul_pos hnR (Real.rpow_pos_of_pos hnR _)) hnR).mpr
+        nlinarith only [mul_le_mul_of_nonneg_right hkey hnR.le]
+      · have hcast : (n : ZMod 3) ≠ a := fun h => hmod ((ZMod.natCast_eq_natCast_iff n 2 3).mp h)
+        have hz : R n = 0 := by simp [R, vonMangoldt.residueClass, hcast]
+        simp [F, G, hz, hn, hmod]
+    · by_cases h0 : n = 0
+      · subst n
+        simp [F, G, R]
+      · have hnR : (0 : ℝ) < n := by exact_mod_cast (Nat.pos_of_ne_zero h0)
+        have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast (Nat.pos_of_ne_zero h0)
+        have hpow : (n : ℝ) ≤ (n : ℝ) ^ x := by
+          conv_lhs => rw [← Real.rpow_one (n : ℝ)]
+          exact Real.rpow_le_rpow_of_exponent_le hn1 hx.1.le
+        dsimp [F, G]
+        rw [if_neg (fun h => hn h.1), if_neg hn, zero_add]
+        calc
+          _ ≤ 1 * (R n / (n : ℝ) ^ x) := mul_le_mul_of_nonneg_right (by linarith [hx.2]) (by positivity)
+          _ ≤ _ := by rw [one_mul]; exact div_le_div_of_nonneg_left hR hnR hpow)
+  have ht : Tendsto (fun x => ∑' n, F x n) (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+    simpa using tendsto_tsum_of_dominated_convergence hG hcont hbound
+  have ha : IsUnit a := by decide
+  obtain ⟨C, hC⟩ := vonMangoldt.LSeries_residueClass_lower_bound ha
+  have hlower : ∀ᶠ x in 𝓝[>] (1 : ℝ), ((3 : ℕ).totient : ℝ)⁻¹ ≤ (∑' n, F x n) + C * (x - 1) := hI.mono (by
+    intro x hx
+    have hpos : 0 < x - 1 := sub_pos.mpr hx.1
+    have h := hC hx
+    change ((3 : ℕ).totient : ℝ)⁻¹ / (x - 1) - C ≤ ∑' n, R n / (n : ℝ) ^ x at h
+    have he := mul_le_mul_of_nonneg_right h hpos.le
+    rw [sub_mul, div_mul_cancel₀ _ hpos.ne'] at he
+    dsimp [F]
+    rw [tsum_mul_left]
+    linarith)
+  have hlim : Tendsto (fun x => (∑' n, F x n) + C * (x - 1)) (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+    have hc : Tendsto (fun x : ℝ => C * (x - 1)) (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+      have h : ContinuousAt (fun x : ℝ => C * (x - 1)) 1 :=
+        continuousAt_const.mul (continuousAt_id.sub continuousAt_const)
+      simpa [ContinuousWithinAt] using h.continuousWithinAt (s := Ioi (1 : ℝ))
+    simpa using ht.add hc
+  have hh : ((3 : ℕ).totient : ℝ)⁻¹ ≤ 0 := le_of_tendsto_of_tendsto tendsto_const_nhds hlim hlower
+  exact (not_le_of_gt (inv_pos.mpr (by exact_mod_cast Nat.totient_pos.mpr (by decide)))) hh
+
+
+private theorem small_totient_ratio_three (e : ℝ) (he : 0 < e) :
+    ∃ M : ℕ, 0 < M ∧ (M.totient : ℝ) / M < e ∧
+      ∀ p ∈ M.primeFactors, p % 3 = 2 := by
+  let a (n : ℕ) : ℝ := if n.Prime ∧ n % 3 = 2 then (1 : ℝ) / n else 0
+  have ha : ¬ Summable a := not_summable_prime_two_mod_three
+  have ha0 : ∀ n, 0 ≤ a n := by intro n; dsimp [a]; split_ifs <;> positivity
+  have hh := (not_summable_iff_tendsto_nat_atTop_of_nonneg ha0).mp ha
+  obtain ⟨K, hK⟩ := ((tendsto_atTop.1 hh) (-Real.log e + 1)).exists
+  let Q := (Finset.range K).filter (fun n => n.Prime ∧ n % 3 = 2)
+  let M := ∏ p ∈ Q, p
+  have hQ {p : ℕ} (hp : p ∈ Q) : p.Prime ∧ p % 3 = 2 := (Finset.mem_filter.mp hp).2
+  have hM : 0 < M := Finset.prod_pos (fun p hp => (hQ hp).1.pos)
+  have hMF : M.primeFactors = Q := Nat.primeFactors_prod (fun p hp => (hQ hp).1)
+  have htot := Nat.totient_mul_prod_primeFactors M
+  rw [hMF] at htot
+  change M.totient * M = M * ∏ p ∈ Q, (p - 1) at htot
+  rw [mul_comm M.totient M] at htot
+  have ht : M.totient = ∏ p ∈ Q, (p - 1) := Nat.eq_of_mul_eq_mul_left hM htot
+  have hRatio : (M.totient : ℝ) / M = ∏ p ∈ Q, (1 - (1 : ℝ) / p) := by
+    rw [ht]
+    push_cast
+    change (∏ p ∈ Q, ((p - 1 : ℕ) : ℝ)) / (M : ℝ) = _
+    have hmc : (M : ℝ) = ∏ p ∈ Q, (p : ℝ) := by simp [M]
+    rw [hmc, ← Finset.prod_div_distrib]
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp1 : (1 : ℕ) ≤ p := (hQ hp).1.pos
+    have hp0 : (p : ℝ) ≠ 0 := by exact_mod_cast (hQ hp).1.ne_zero
+    rw [Nat.cast_sub hp1, Nat.cast_one, sub_div, div_self hp0]
+  have hsum : -Real.log e + 1 ≤ ∑ p ∈ Q, (1 : ℝ) / p := by
+    simpa only [Q, Finset.sum_filter, a] using hK
+  have hupper : (∏ p ∈ Q, (1 - (1 : ℝ) / p)) ≤ Real.exp (-∑ p ∈ Q, (1 : ℝ) / p) := by
+    rw [← Finset.sum_neg_distrib, Real.exp_sum]
+    apply Finset.prod_le_prod
+    · intro p hp
+      have hp1 : (1 : ℝ) ≤ p := by exact_mod_cast (hQ hp).1.pos
+      exact sub_nonneg.mpr (div_le_one_of_le₀ hp1 (by positivity))
+    · intro p hp
+      have := Real.add_one_le_exp (-((1 : ℝ) / p))
+      linarith
+  refine ⟨M, hM, ?_, fun p hp => (hQ (hMF ▸ hp)).2⟩
+  rw [hRatio]
+  apply hupper.trans_lt
+  rw [← Real.exp_log he]
+  apply Real.exp_lt_exp.mpr
+  linarith
+
+/-- A zero upper density bound for the full set of exceptional inputs.
+Only the certified prime reduction and the sieve on primes `2 mod 3` are used. -/
+theorem exceptional_integer_density_zero (e : ℝ) (he : 0 < e) :
+    ∃ N : ℕ, ∀ X : ℕ, N ≤ X → ((exceptionalInRange X).card : ℝ) / X < e := by
+  classical
+  obtain ⟨M, hM, hr, hprime⟩ := small_totient_ratio_three (e / 2) (by positivity)
+  refine ⟨M, ?_⟩
+  intro X hX
+  have hsub : exceptionalInRange X ⊆ (Finset.range X).filter (fun x => M.Coprime x) := by
+    intro n hn
+    obtain ⟨hnX, hn1, hno⟩ := Finset.mem_filter.mp hn
+    refine Finset.mem_filter.mpr ⟨hnX, ?_⟩
+    by_contra hc
+    obtain ⟨q, hq, hqd, hqn⟩ := Nat.Prime.not_coprime_iff_dvd.mp hc
+    have hq2 := hprime q (Nat.mem_primeFactors.mpr ⟨hq, hqd, hM.ne'⟩)
+    have hq1 : q % 3 = 1 := by
+      rcases (exceptional_factors_rigid n hn1 hno q hq hqn).2.2.1 with
+        h | h | h | h | h | h <;> omega
+    omega
+  have hc : (exceptionalInRange X).card ≤ M.totient * (X / M + 1) := by
+    apply (Finset.card_le_card hsub).trans
+    have hIco : Finset.range X = Finset.Ico 0 X := by
+      ext n
+      simp only [Finset.mem_range, Finset.mem_Ico, Nat.zero_le, true_and]
+    rw [hIco]
+    simpa only [zero_add] using Nat.Ico_filter_coprime_le (a := M) 0 X hM
+  have hmul : (X / M + 1) * M ≤ 2 * X := by
+    rw [Nat.add_mul, one_mul]
+    have hle := Nat.div_mul_le_self X M
+    omega
+  have hmR : (0 : ℝ) < M := by exact_mod_cast hM
+  have hXR : (0 : ℝ) < X := by exact_mod_cast hM.trans_le hX
+  have hcR : ((exceptionalInRange X).card : ℝ) ≤ (M.totient : ℝ) * ((X / M + 1 : ℕ) : ℝ) := by
+    exact_mod_cast hc
+  have hmulR : ((X / M + 1 : ℕ) : ℝ) * M ≤ 2 * (X : ℝ) := by exact_mod_cast hmul
+  have hq := (le_div_iff₀ hmR).mpr hmulR
+  apply (div_lt_iff₀ hXR).mpr
+  calc
+    _ ≤ (M.totient : ℝ) * ((X / M + 1 : ℕ) : ℝ) := hcR
+    _ ≤ (M.totient : ℝ) * (2 * (X : ℝ) / M) := mul_le_mul_of_nonneg_left hq (by positivity)
+    _ = ((M.totient : ℝ) / M) * (2 * (X : ℝ)) := by ring
+    _ < (e / 2) * (2 * (X : ℝ)) := mul_lt_mul_of_pos_right hr (by positivity)
+    _ = e * (X : ℝ) := by ring
+
+private def PairedUnits (M : ℕ) := {a : ZMod M // IsUnit a ∧ IsUnit (a + 3)}
+
+private theorem pairedUnits_card_mul {M N : ℕ} (h : M.Coprime N) :
+    Nat.card (PairedUnits (M * N)) = Nat.card (PairedUnits M) * Nat.card (PairedUnits N) := by
+  let C := ZMod.chineseRemainder h
+  have H (x : ZMod (M * N)) : (IsUnit x ∧ IsUnit (x + 3)) ↔
+      (IsUnit ((C x).1) ∧ IsUnit ((C x).1 + 3)) ∧
+      (IsUnit ((C x).2) ∧ IsUnit ((C x).2 + 3)) := by
+    constructor
+    · intro hx
+      have h₁ := (Prod.isUnit_iff.mp (hx.1.map C.toRingHom))
+      have h₂ : IsUnit (C x + 3) := by
+        have hh := hx.2.map C.toRingHom
+        change IsUnit (C (x + 3)) at hh
+        rwa [map_add, map_ofNat] at hh
+      exact ⟨⟨h₁.1, (Prod.isUnit_iff.mp h₂).1⟩, ⟨h₁.2, (Prod.isUnit_iff.mp h₂).2⟩⟩
+    · intro hx
+      have h₁ : IsUnit (C x) := Prod.isUnit_iff.mpr ⟨hx.1.1, hx.2.1⟩
+      have h₂ : IsUnit (C x + 3) := Prod.isUnit_iff.mpr ⟨hx.1.2, hx.2.2⟩
+      refine ⟨by simpa using h₁.map C.symm.toRingHom, ?_⟩
+      have hh := h₂.map C.symm.toRingHom
+      change IsUnit (C.symm (C x + 3)) at hh
+      rwa [map_add, map_ofNat, C.symm_apply_apply] at hh
+  let e : PairedUnits (M * N) ≃ PairedUnits M × PairedUnits N :=
+    { toFun := fun a => (⟨(C a.val).1, ((H a.val).mp a.property).1⟩,
+        ⟨(C a.val).2, ((H a.val).mp a.property).2⟩)
+      invFun := fun a => ⟨C.symm (a.1.val, a.2.val), (H _).mpr (by
+        rw [C.apply_symm_apply]; exact ⟨a.1.property, a.2.property⟩)⟩
+      left_inv := fun a => Subtype.ext (by simp)
+      right_inv := fun a => Prod.ext (Subtype.ext (by simp)) (Subtype.ext (by simp)) }
+  exact (Nat.card_congr e).trans (Nat.card_prod _ _)
+
+private theorem pairedUnits_card_prime {p : ℕ} (hp : p.Prime) (hp3 : 3 < p) :
+    Nat.card (PairedUnits p) = p - 2 := by
+  classical
+  letI : Fact p.Prime := ⟨hp⟩
+  letI : NeZero p := ⟨hp.ne_zero⟩
+  let e : PairedUnits p ≃ {a : ZMod p // a ∈ (((Finset.univ : Finset (ZMod p)).erase 0).erase (-3))} :=
+    { toFun := fun a => ⟨a.val, by
+        simp [isUnit_iff_ne_zero] at a ⊢
+        exact ⟨fun h => a.property.2.ne_zero (by rw [h]; ring), a.property.1.ne_zero⟩⟩
+      invFun := fun a => ⟨a.val, by
+        have h : a.val ≠ -3 ∧ a.val ≠ 0 := ⟨(Finset.mem_erase.mp a.property).1, (Finset.mem_erase.mp (Finset.mem_erase.mp a.property).2).1⟩
+        exact ⟨isUnit_iff_ne_zero.mpr h.2, isUnit_iff_ne_zero.mpr
+          (fun hh => h.1 (eq_neg_of_add_eq_zero_left hh))⟩⟩
+      left_inv := fun a => Subtype.ext rfl
+      right_inv := fun a => Subtype.ext rfl }
+  have h3 : (-3 : ZMod p) ≠ 0 := by
+    intro h
+    have h0 : (3 : ZMod p) = 0 := neg_eq_zero.mp h
+    exact (not_le_of_gt hp3) (Nat.le_of_dvd (by decide)
+      ((ZMod.natCast_zmod_eq_zero_iff_dvd 3 p).mp h0))
+  rw [Nat.card_congr e, Nat.card_eq_fintype_card, Fintype.card_coe,
+    Finset.card_erase_of_mem (by simp [h3]), Finset.card_erase_of_mem (by simp),
+    Finset.card_univ, ZMod.card]
+  omega
+private theorem pairedUnits_card_one : Nat.card (PairedUnits 1) = 1 := by
+  haveI : Nonempty (PairedUnits 1) := ⟨⟨1, isUnit_one, by
+    rw [show (1 + 3 : ZMod 1) = 1 from Subsingleton.elim _ _]
+    exact isUnit_one⟩⟩
+  haveI : Subsingleton (PairedUnits 1) := ⟨fun a b => Subtype.ext (Subsingleton.elim _ _)⟩
+  exact Nat.card_unique
+
+private theorem pairedUnits_ratio_bound (Q : Finset ℕ) (hQ : ∀ p ∈ Q, p.Prime ∧ 3 < p) :
+    Nat.card (PairedUnits (∏ p ∈ Q, p)) * (∏ p ∈ Q, p) ≤ (∏ p ∈ Q, p).totient ^ 2 := by
+  classical
+  induction Q using Finset.induction_on with
+  | empty => simp [pairedUnits_card_one]
+  | @insert p Q hp ih =>
+    have hp' := hQ p (Finset.mem_insert_self _ _)
+    have hQ' : ∀ q ∈ Q, q.Prime ∧ 3 < q := fun q hq => hQ q (Finset.mem_insert_of_mem hq)
+    let M := ∏ q ∈ Q, q
+    have hpM : p.Coprime M := by
+      apply (hp'.1.coprime_iff_not_dvd).mpr
+      intro hd
+      obtain ⟨q, hq, hpd⟩ := ((Nat.prime_iff.mp hp'.1).dvd_finset_prod_iff (fun x => x)).mp hd
+      have he : p = q := ((hQ' q hq).1.eq_one_or_self_of_dvd p hpd).resolve_left hp'.1.ne_one
+      exact hp (he ▸ hq)
+    rw [Finset.prod_insert hp, pairedUnits_card_mul hpM, Nat.totient_mul hpM,
+      pairedUnits_card_prime hp'.1 hp'.2, Nat.totient_prime hp'.1]
+    have hpbound : (p - 2) * p ≤ (p - 1) ^ 2 := by
+      zify [show 2 ≤ p by omega, show 1 ≤ p by omega]
+      nlinarith
+    calc
+      _ = ((p - 2) * p) * (Nat.card (PairedUnits M) * M) := by dsimp [M]; ring
+      _ ≤ (p - 1) ^ 2 * M.totient ^ 2 := Nat.mul_le_mul hpbound (ih hQ')
+      _ = _ := by dsimp [M]; ring
+private theorem small_paired_ratio_three (e : ℝ) (he : 0 < e) :
+    ∃ M : ℕ, 0 < M ∧ (M.totient : ℝ) / M < e ∧
+      Nat.card (PairedUnits M) * M ≤ M.totient ^ 2 ∧
+      ∀ p ∈ M.primeFactors, 3 < p ∧ p % 3 = 2 := by
+  let a (n : ℕ) : ℝ := if n.Prime ∧ 3 < n ∧ n % 3 = 2 then (1 : ℝ) / n else 0
+  have hco : a =ᶠ[Filter.cofinite] (fun n : ℕ => if n.Prime ∧ n % 3 = 2 then (1 : ℝ) / n else 0) := by
+    rw [Nat.cofinite_eq_atTop]
+    filter_upwards [eventually_gt_atTop 3] with n hn
+    simp [a, hn]
+  have ha : ¬ Summable a := (summable_congr_cofinite hco).not.mpr not_summable_prime_two_mod_three
+  have ha0 : ∀ n, 0 ≤ a n := by intro n; dsimp [a]; split_ifs <;> positivity
+  have hh := (not_summable_iff_tendsto_nat_atTop_of_nonneg ha0).mp ha
+  obtain ⟨K, hK⟩ := ((tendsto_atTop.1 hh) (-Real.log e + 1)).exists
+  let Q := (Finset.range K).filter (fun n => n.Prime ∧ 3 < n ∧ n % 3 = 2)
+  let M := ∏ p ∈ Q, p
+  have hQ {p : ℕ} (hp : p ∈ Q) : p.Prime ∧ 3 < p ∧ p % 3 = 2 := (Finset.mem_filter.mp hp).2
+  have hM : 0 < M := Finset.prod_pos (fun p hp => (hQ hp).1.pos)
+  have hMF : M.primeFactors = Q := Nat.primeFactors_prod (fun p hp => (hQ hp).1)
+  have htot := Nat.totient_mul_prod_primeFactors M
+  rw [hMF] at htot
+  change M.totient * M = M * ∏ p ∈ Q, (p - 1) at htot
+  rw [mul_comm M.totient M] at htot
+  have ht : M.totient = ∏ p ∈ Q, (p - 1) := Nat.eq_of_mul_eq_mul_left hM htot
+  have hRatio : (M.totient : ℝ) / M = ∏ p ∈ Q, (1 - (1 : ℝ) / p) := by
+    rw [ht]
+    push_cast
+    change (∏ p ∈ Q, ((p - 1 : ℕ) : ℝ)) / (M : ℝ) = _
+    have hmc : (M : ℝ) = ∏ p ∈ Q, (p : ℝ) := by simp [M]
+    rw [hmc, ← Finset.prod_div_distrib]
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp1 : (1 : ℕ) ≤ p := (hQ hp).1.pos
+    have hp0 : (p : ℝ) ≠ 0 := by exact_mod_cast (hQ hp).1.ne_zero
+    rw [Nat.cast_sub hp1, Nat.cast_one, sub_div, div_self hp0]
+  have hsum : -Real.log e + 1 ≤ ∑ p ∈ Q, (1 : ℝ) / p := by
+    simpa only [Q, Finset.sum_filter, a] using hK
+  have hupper : (∏ p ∈ Q, (1 - (1 : ℝ) / p)) ≤ Real.exp (-∑ p ∈ Q, (1 : ℝ) / p) := by
+    rw [← Finset.sum_neg_distrib, Real.exp_sum]
+    apply Finset.prod_le_prod
+    · intro p hp
+      have hp1 : (1 : ℝ) ≤ p := by exact_mod_cast (hQ hp).1.pos
+      exact sub_nonneg.mpr (div_le_one_of_le₀ hp1 (by positivity))
+    · intro p hp
+      have := Real.add_one_le_exp (-((1 : ℝ) / p))
+      linarith
+  refine ⟨M, hM, ?_, pairedUnits_ratio_bound Q (fun p hp => ⟨(hQ hp).1, (hQ hp).2.1⟩),
+    fun p hp => (hQ (hMF ▸ hp)).2⟩
+  rw [hRatio]
+  apply hupper.trans_lt
+  rw [← Real.exp_log he]
+  apply Real.exp_lt_exp.mpr
+  linarith
+
+open Complex
+open scoped LSeries.notation
+
+private theorem residue_weight_tendsto {q : ℕ} [NeZero q] {a : ZMod q} (ha : IsUnit a) :
+    Tendsto (fun x : ℝ => (x - 1) * ∑' n : ℕ, vonMangoldt.residueClass a n / (n : ℝ) ^ x)
+      (𝓝[>] (1 : ℝ)) (𝓝 ((q.totient : ℝ)⁻¹)) := by
+  let F (x : ℝ) := (vonMangoldt.LFunctionResidueClassAux a (x : ℂ)).re
+  have H {x : ℝ} (hx : 1 < x) : ∑' n : ℕ, vonMangoldt.residueClass a n / (n : ℝ) ^ x =
+      F x + (q.totient : ℝ)⁻¹ / (x - 1) := by
+    change _ = (vonMangoldt.LFunctionResidueClassAux a (x : ℂ)).re + _
+    refine ofReal_injective ?_
+    simp only [ofReal_tsum, ofReal_div, ofReal_cpow (Nat.cast_nonneg _), ofReal_natCast,
+      ofReal_add, ofReal_inv, ofReal_sub, ofReal_one]
+    simp_rw [← vonMangoldt.LFunctionResidueClassAux_real ha hx,
+      vonMangoldt.eqOn_LFunctionResidueClassAux ha <| Set.mem_setOf.mpr (ofReal_re x ▸ hx),
+      sub_add_cancel, LSeries, LSeries.term]
+    refine tsum_congr fun n => ?_
+    split_ifs with hn
+    · simp only [hn, vonMangoldt.residueClass_apply_zero, ofReal_zero, zero_div]
+    · rfl
+  have hc : ContinuousOn F (Ioi (1 : ℝ)) :=
+    continuous_re.continuousOn.comp (t := Set.univ)
+      ((vonMangoldt.continuousOn_LFunctionResidueClassAux a).comp Complex.continuous_ofReal.continuousOn
+        (by intro x hx; simpa using hx.le)) (fun _ _ => Set.mem_univ _)
+  have hc' : ContinuousWithinAt F (Ioi (1 : ℝ)) 1 := by
+    have hh : ContinuousOn F (Ici (1 : ℝ)) :=
+      continuous_re.continuousOn.comp (t := Set.univ)
+        ((vonMangoldt.continuousOn_LFunctionResidueClassAux a).comp Complex.continuous_ofReal.continuousOn
+          (by intro x hx; simpa only [Set.mem_setOf_eq, Complex.ofReal_re] using hx))
+        (fun _ _ => Set.mem_univ _)
+    exact (hh 1 (by simp)).mono Ioi_subset_Ici_self
+  have hF : Tendsto (fun x => (x - 1) * F x + (q.totient : ℝ)⁻¹)
+      (𝓝[>] (1 : ℝ)) (𝓝 ((q.totient : ℝ)⁻¹)) := by
+    have hx : Tendsto (fun x : ℝ => x - 1) (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+      have he : ContinuousAt (fun x : ℝ => x - 1) 1 := continuousAt_id.sub continuousAt_const
+      simpa [ContinuousWithinAt] using he.continuousWithinAt (s := Ioi (1 : ℝ))
+    simpa using (hx.mul hc').add tendsto_const_nhds
+  apply hF.congr'
+  filter_upwards [self_mem_nhdsWithin (a := (1 : ℝ)) (s := Ioi 1)] with x hx
+  have hx' : 1 < x := hx
+  rw [H hx', mul_add, mul_div_cancel₀ _ (ne_of_gt (sub_pos.mpr hx'))]
+
+private theorem rigid_avoids_prime_shift_three {p q : ℕ} (hp : RigidPrime p)
+    (hq : q.Prime) (hgt : 3 < q) (hmod : q % 3 = 2) : ¬ q ∣ p + 3 := by
+  intro hd
+  have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have hfour : 4 * ((p + 3) / 4) = p + 3 := by omega
+  have hq4 : ¬ q ∣ 4 := by
+    intro he
+    have hl := Nat.le_of_dvd (by decide : 0 < 4) he
+    have heq : q = 4 := by omega
+    rw [heq] at hq
+    norm_num at hq
+  have hx : q ∣ (p + 3) / 4 := (hq.dvd_mul.mp (hfour.symm ▸ hd)).resolve_left hq4
+  exact hp.2.2.2.2.1 3 q (by decide) (Dvd.dvd.mul_left hx p) (by omega)
+
+/-- Abel weight of the rigid primes, normalized by the pole of the
+von Mangoldt series at one. -/
+noncomputable def rigidPrimeAbelWeight (x : ℝ) : ℝ := by
+  classical
+  exact (x - 1) * ∑' n : ℕ, (if RigidPrime n then Real.log n else 0) / (n : ℝ) ^ x
+
+theorem rigidPrimeAbelWeight_eventually_lt (e : ℝ) (he : 0 < e) :
+    ∀ᶠ x in 𝓝[>] (1 : ℝ), rigidPrimeAbelWeight x < e := by
+  classical
+  obtain ⟨M, hM, hr, hcard, hprime⟩ := small_paired_ratio_three e he
+  letI : NeZero M := ⟨hM.ne'⟩
+  let A := (Finset.univ : Finset (ZMod M)).filter (fun a => IsUnit a ∧ IsUnit (a + 3))
+  let V (x : ℝ) (a : ZMod M) := ∑' n : ℕ, vonMangoldt.residueClass a n / (n : ℝ) ^ x
+  have hA : A.card = Nat.card (PairedUnits M) := by
+    unfold PairedUnits
+    rw [Nat.card_eq_fintype_card, Fintype.card_subtype]
+  have hphi : (0 : ℝ) < M.totient := by exact_mod_cast Nat.totient_pos.mpr hM
+  have hMR : (0 : ℝ) < M := by exact_mod_cast hM
+  have hratio : (A.card : ℝ) / M.totient < e := by
+    apply lt_of_le_of_lt _ hr
+    apply (div_le_div_iff₀ hphi hMR).mpr
+    rw [hA, ← pow_two]
+    exact_mod_cast hcard
+  have hlim : Tendsto (fun x : ℝ => ∑ a ∈ A, (x - 1) * V x a)
+      (𝓝[>] (1 : ℝ)) (𝓝 ((A.card : ℝ) / M.totient)) := by
+    have ht := tendsto_finset_sum (x := 𝓝[>] (1 : ℝ)) A
+      (f := fun a x => (x - 1) * V x a) (a := fun _ => (M.totient : ℝ)⁻¹)
+      (fun a ha => residue_weight_tendsto (Finset.mem_filter.mp ha).2.1)
+    simpa [div_eq_mul_inv] using ht
+  have hrA {n : ℕ} (hn : RigidPrime n) : (n : ZMod M) ∈ A := by
+    have hNc : M.Coprime n := by
+      apply Classical.byContradiction
+      intro h
+      obtain ⟨q, hq, hqM, hqn⟩ := Nat.Prime.not_coprime_iff_dvd.mp h
+      have hm := (hprime q (Nat.mem_primeFactors.mpr ⟨hq, hqM, hM.ne'⟩)).2
+      have he : q = n := (hn.1.eq_one_or_self_of_dvd q hqn).resolve_left hq.ne_one
+      subst q
+      rcases hn.2.2.1 with hn' | hn' | hn' | hn' | hn' | hn' <;> omega
+    have hplus : M.Coprime (n + 3) := by
+      apply Classical.byContradiction
+      intro h
+      obtain ⟨q, hq, hqM, hqn⟩ := Nat.Prime.not_coprime_iff_dvd.mp h
+      have ⟨hgt, hm⟩ := hprime q (Nat.mem_primeFactors.mpr ⟨hq, hqM, hM.ne'⟩)
+      exact rigid_avoids_prime_shift_three hn hq hgt hm hqn
+    apply Finset.mem_filter.mpr
+    refine ⟨Finset.mem_univ _, (ZMod.isUnit_iff_coprime n M).mpr hNc.symm, ?_⟩
+    have h := (ZMod.isUnit_iff_coprime (n + 3) M).mpr hplus.symm
+    exact_mod_cast h
+  filter_upwards [self_mem_nhdsWithin (a := (1 : ℝ)) (s := Ioi 1),
+    hlim.eventually_lt_const hratio] with x hx hlt
+  have hx' : 1 < x := hx
+  let f (n : ℕ) : ℝ := (if RigidPrime n then Real.log n else 0) / (n : ℝ) ^ x
+  let g (a : ZMod M) (n : ℕ) : ℝ := vonMangoldt.residueClass a n / (n : ℝ) ^ x
+  have hpos (a : ZMod M) (n : ℕ) : 0 ≤ g a n :=
+    div_nonneg (vonMangoldt.residueClass_nonneg a n) (by positivity)
+  have hle (n : ℕ) : f n ≤ ∑ a ∈ A, g a n := by
+    by_cases hn : RigidPrime n
+    · have hm : g (n : ZMod M) n = f n := by
+        simp [g, f, hn, vonMangoldt.residueClass, vonMangoldt_apply_prime hn.1]
+      rw [← hm]
+      exact Finset.single_le_sum (fun a _ => hpos a n) (hrA hn)
+    · simpa [f, hn] using Finset.sum_nonneg (fun a _ => hpos a n)
+  have hf0 (n : ℕ) : 0 ≤ f n := by
+    dsimp [f]
+    split_ifs with hn
+    · have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn.1.one_lt.le
+      exact div_nonneg (Real.log_nonneg hn1) (by positivity)
+    · simp
+  have hg (a : ZMod M) : Summable (g a) :=
+    LSeries.summable_real_of_abscissaOfAbsConv_lt
+      ((vonMangoldt.abscissaOfAbsConv_residueClass_le_one a).trans_lt (by exact_mod_cast hx'))
+  have hg' : Summable (fun n => ∑ a ∈ A, g a n) := summable_sum (fun a _ => hg a)
+  have hsum := (Summable.of_nonneg_of_le hf0 hle hg').tsum_le_tsum hle hg'
+  rw [Summable.tsum_finsetSum (fun a _ => hg a)] at hsum
+  have hub : rigidPrimeAbelWeight x ≤ ∑ a ∈ A, (x - 1) * V x a := by
+    rw [← Finset.mul_sum]
+    exact mul_le_mul_of_nonneg_left hsum (sub_nonneg.mpr hx'.le)
+  exact hub.trans_lt hlt
+
+/-- The logarithmically weighted count of rigid primes below `X`. -/
+noncomputable def rigidPrimeTruncatedLogWeight (X : ℕ) : ℝ := by
+  classical
+  exact ∑ n ∈ Finset.range X, (if RigidPrime n then Real.log n else 0) / n
+
+private theorem prime_log_series_summable (x : ℝ) (hx : 1 < x) :
+    Summable fun n : ℕ => (if n.Prime then Real.log n else 0) / (n : ℝ) ^ x := by
+  let a : ZMod 1 := 1
+  have hg : Summable (fun n : ℕ => vonMangoldt.residueClass a n / (n : ℝ) ^ x) :=
+    LSeries.summable_real_of_abscissaOfAbsConv_lt
+      ((vonMangoldt.abscissaOfAbsConv_residueClass_le_one a).trans_lt (by exact_mod_cast hx))
+  apply Summable.of_nonneg_of_le _ _ hg
+  · intro n
+    by_cases h : n.Prime
+    · rw [if_pos h]
+      exact div_nonneg (Real.log_nonneg (by exact_mod_cast h.one_lt.le)) (by positivity)
+    · simp [h]
+  · intro n
+    by_cases h : n.Prime
+    · have ha : (n : ZMod 1) = a := Subsingleton.elim _ _
+      simp [h, ha, vonMangoldt.residueClass, vonMangoldt_apply_prime h]
+    · rw [if_neg h, zero_div]
+      exact div_nonneg (vonMangoldt.residueClass_nonneg a n) (by positivity)
+
+/-- The truncated weight is `o(log X)`, by using the Abel parameter
+`1 + 1/log X` and comparing each of the nonnegative terms below `X`. -/
+theorem rigidPrimeTruncatedLogWeight_eventually_lt (e : ℝ) (he : 0 < e) :
+    ∀ᶠ X : ℕ in atTop, rigidPrimeTruncatedLogWeight X / Real.log X < e := by
+  classical
+  let x (X : ℕ) : ℝ := 1 + (Real.log X)⁻¹
+  have hlog : Tendsto (fun X : ℕ => Real.log X) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  have hx : Tendsto x atTop (𝓝[>] (1 : ℝ)) := by
+    refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
+    · have hi := tendsto_inv_atTop_zero.comp hlog
+      simpa [x] using (tendsto_const_nhds.add hi :
+        Tendsto (fun X : ℕ => 1 + (Real.log X)⁻¹) atTop (𝓝 ((1 : ℝ) + 0)))
+    · filter_upwards [eventually_gt_atTop (1 : ℕ)] with X hX
+      have hX' : (1 : ℝ) < X := by exact_mod_cast hX
+      have hi := inv_pos.mpr (Real.log_pos hX')
+      change (1 : ℝ) < 1 + (Real.log X)⁻¹
+      linarith
+  have he' : 0 < e / Real.exp 1 := div_pos he (Real.exp_pos _)
+  filter_upwards [hx.eventually (rigidPrimeAbelWeight_eventually_lt _ he'),
+    eventually_gt_atTop (1 : ℕ)] with X habel hX
+  have hX' : (1 : ℝ) < X := by exact_mod_cast hX
+  have hln : 0 < Real.log X := Real.log_pos hX'
+  have hi : 0 < (Real.log X)⁻¹ := inv_pos.mpr hln
+  have hx' : 1 < x X := by dsimp [x]; linarith
+  let f (n : ℕ) : ℝ := (if RigidPrime n then Real.log n else 0) / (n : ℝ) ^ x X
+  have hf0 (n : ℕ) : 0 ≤ f n := by
+    dsimp [f]
+    split_ifs with hn
+    · exact div_nonneg (Real.log_nonneg (by exact_mod_cast hn.1.one_lt.le)) (by positivity)
+    · simp
+  have hf : Summable f := by
+    apply Summable.of_nonneg_of_le hf0 _ (prime_log_series_summable _ hx')
+    intro n
+    by_cases hn : RigidPrime n
+    · simp [f, hn, hn.1]
+    · by_cases hp : n.Prime
+      · simp only [f, hn, if_false, zero_div, hp, if_true]
+        exact div_nonneg (Real.log_nonneg (by exact_mod_cast hp.one_lt.le)) (by positivity)
+      · simp [f, hn, hp]
+  have hle (n : ℕ) (hn : n ∈ Finset.range X) :
+      (if RigidPrime n then Real.log n else 0) / n ≤ Real.exp 1 * f n := by
+    by_cases hr : RigidPrime n
+    · have hn0 : (0 : ℝ) < n := by exact_mod_cast hr.1.pos
+      have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hr.1.one_lt.le
+      have hnX : (n : ℝ) ≤ X := by exact_mod_cast (Finset.mem_range.mp hn).le
+      have hpow : (n : ℝ) ^ x X ≤ (n : ℝ) * Real.exp 1 := by
+        dsimp [x]
+        rw [Real.rpow_add hn0, Real.rpow_one]
+        apply mul_le_mul_of_nonneg_left _ hn0.le
+        calc
+          _ ≤ (X : ℝ) ^ (Real.log X)⁻¹ := Real.rpow_le_rpow hn0.le hnX hi.le
+          _ = Real.exp 1 := by
+            rw [Real.rpow_def_of_pos (by linarith), mul_inv_cancel₀ hln.ne']
+      simp only [hr, if_true, f]
+      calc
+        Real.log n / n = Real.exp 1 * (Real.log n / ((n : ℝ) * Real.exp 1)) := by
+          field_simp
+          ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left
+          (div_le_div_of_nonneg_left (Real.log_nonneg hn1) (Real.rpow_pos_of_pos hn0 _) hpow)
+          (Real.exp_nonneg _)
+    · simp [f, hr]
+  have hcount : rigidPrimeTruncatedLogWeight X ≤ Real.exp 1 * ∑' n, f n := by
+    calc
+      _ ≤ ∑ n ∈ Finset.range X, Real.exp 1 * f n := Finset.sum_le_sum hle
+      _ = Real.exp 1 * ∑ n ∈ Finset.range X, f n := (Finset.mul_sum ..).symm
+      _ ≤ _ := mul_le_mul_of_nonneg_left (hf.sum_le_tsum _ (fun n _ => hf0 n)) (Real.exp_nonneg _)
+  have heq : rigidPrimeAbelWeight (x X) = (∑' n, f n) / Real.log X := by
+    change (x X - 1) * (∑' n, f n) = (∑' n, f n) / Real.log X
+    dsimp [x]
+    ring
+  calc
+    _ ≤ (Real.exp 1 * ∑' n, f n) / Real.log X := div_le_div_of_nonneg_right hcount hln.le
+    _ = Real.exp 1 * rigidPrimeAbelWeight (x X) := by rw [heq]; ring
+    _ < Real.exp 1 * (e / Real.exp 1) := mul_lt_mul_of_pos_left habel (Real.exp_pos _)
+    _ = e := by field_simp
+
+/-- Abel weight of all primes, with the same normalization as the rigid-prime weight. -/
+noncomputable def allPrimeAbelWeight (x : ℝ) : ℝ :=
+  (x - 1) * ∑' n : ℕ, (if n.Prime then Real.log n else 0) / (n : ℝ) ^ x
+
+theorem allPrimeAbelWeight_tendsto_one :
+    Tendsto allPrimeAbelWeight (𝓝[>] (1 : ℝ)) (𝓝 1) := by
+  let a : ZMod 1 := 1
+  let R := vonMangoldt.residueClass a
+  let g (x : ℝ) (n : ℕ) := (if n.Prime then 0 else R n) / (n : ℝ) ^ x
+  have hR : Tendsto (fun x : ℝ => (x - 1) * ∑' n : ℕ, R n / (n : ℝ) ^ x)
+      (𝓝[>] (1 : ℝ)) (𝓝 1) := by
+    simpa only [Nat.totient_one, Nat.cast_one, inv_one] using
+      (residue_weight_tendsto (a := a) (by simp [a]))
+  have hg0 (x : ℝ) (n : ℕ) : 0 ≤ g x n := by
+    dsimp [g]
+    exact div_nonneg (by split_ifs <;> simp [R, vonMangoldt.residueClass_nonneg]) (by positivity)
+  have hg1 : Summable (g 1) := by
+    simpa [g, R] using vonMangoldt.summable_residueClass_non_primes_div a
+  have hdom {x : ℝ} (hx : 1 < x) (n : ℕ) : g x n ≤ g 1 n := by
+    by_cases hn : n = 0
+    · simp [g, R, hn]
+    have hn0 : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero hn
+    have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast Nat.pos_of_ne_zero hn
+    have hden := Real.rpow_le_rpow_of_exponent_le hn1 hx.le
+    exact div_le_div_of_nonneg_left
+      (by split_ifs <;> simp [R, vonMangoldt.residueClass_nonneg])
+      (Real.rpow_pos_of_pos hn0 _) hden
+  have hg {x : ℝ} (hx : 1 < x) : Summable (g x) :=
+    Summable.of_nonneg_of_le (hg0 x) (hdom hx) hg1
+  have hnonprime : Tendsto (fun x : ℝ => (x - 1) * ∑' n, g x n)
+      (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+    let C := ∑' n, g 1 n
+    have hC : Tendsto (fun x : ℝ => (x - 1) * C) (𝓝[>] (1 : ℝ)) (𝓝 0) := by
+      have h : ContinuousAt (fun x : ℝ => (x - 1) * C) 1 :=
+        (continuousAt_id.sub continuousAt_const).mul continuousAt_const
+      simpa [ContinuousWithinAt] using h.continuousWithinAt (s := Ioi (1 : ℝ))
+    apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hC
+    · filter_upwards [self_mem_nhdsWithin (a := (1 : ℝ)) (s := Ioi 1)] with x hx
+      exact mul_nonneg (sub_nonneg.mpr (le_of_lt hx)) (tsum_nonneg (hg0 x))
+    · filter_upwards [self_mem_nhdsWithin (a := (1 : ℝ)) (s := Ioi 1)] with x hx
+      exact mul_le_mul_of_nonneg_left ((hg hx).tsum_le_tsum (hdom hx) hg1)
+        (sub_nonneg.mpr (le_of_lt hx))
+  have ht := hR.sub hnonprime
+  rw [sub_zero] at ht
+  apply ht.congr'
+  filter_upwards [self_mem_nhdsWithin (a := (1 : ℝ)) (s := Ioi 1)] with x hx
+  have hsplit : (∑' n : ℕ, R n / (n : ℝ) ^ x) =
+      (∑' n : ℕ, (if n.Prime then Real.log n else 0) / (n : ℝ) ^ x) + ∑' n, g x n := by
+    rw [← (prime_log_series_summable _ hx).tsum_add (hg hx)]
+    apply tsum_congr
+    intro n
+    by_cases hn : n.Prime
+    · have he : (n : ZMod 1) = a := Subsingleton.elim _ _
+      simp [g, R, hn, vonMangoldt.residueClass, he, vonMangoldt_apply_prime hn]
+    · simp [g, hn]
+  rw [hsplit, allPrimeAbelWeight]
+  ring
+
+theorem rigidPrimeAbelRelative_eventually_lt (e : ℝ) (he : 0 < e) :
+    ∀ᶠ x in 𝓝[>] (1 : ℝ), rigidPrimeAbelWeight x / allPrimeAbelWeight x < e := by
+  filter_upwards [rigidPrimeAbelWeight_eventually_lt (e / 2) (by positivity),
+    allPrimeAbelWeight_tendsto_one.eventually_const_lt (by norm_num : (1 : ℝ) / 2 < 1)]
+    with x hq hp
+  have hp0 : 0 < allPrimeAbelWeight x := by linarith
+  apply (div_lt_iff₀ hp0).mpr
+  exact hq.trans_le (by nlinarith only [mul_le_mul_of_nonneg_left hp.le he.le])
+
+noncomputable def rigidPrimeReciprocalWeight (X : ℕ) : ℝ := by
+  classical
+  exact ∑ n ∈ Finset.range X, if RigidPrime n then (1 : ℝ) / n else 0
+
+private theorem rigidPrimeReciprocalWeight_nonneg (X : ℕ) : 0 ≤ rigidPrimeReciprocalWeight X := by
+  classical
+  apply Finset.sum_nonneg
+  intro n _
+  split_ifs <;> positivity
+
+private theorem rigidPrimeReciprocalWeight_mono : Monotone rigidPrimeReciprocalWeight := by
+  classical
+  intro X Y hXY
+  apply Finset.sum_le_sum_of_subset_of_nonneg (Finset.range_mono hXY)
+  intro n _ _
+  split_ifs <;> positivity
+
+private def logShell (m : ℕ) : ℕ := 2 ^ ((2 : ℕ) ^ m)
+
+private theorem logShell_two_le (m : ℕ) : 2 ≤ logShell m := by
+  have h : (1 : ℕ) ≤ (2 : ℕ) ^ m := Nat.succ_le_of_lt (by positivity)
+  simpa [logShell] using Nat.pow_le_pow_right (by decide : 0 < (2 : ℕ)) h
+
+private theorem logShell_succ (m : ℕ) : logShell (m + 1) = logShell m ^ 2 := by
+  unfold logShell
+  rw [pow_succ (2 : ℕ) m, pow_mul]
+
+private theorem logShell_mono : StrictMono logShell := by
+  apply strictMono_nat_of_lt_succ
+  intro m
+  rw [logShell_succ, pow_two]
+  have hm := logShell_two_le m
+  simpa only [one_mul] using
+    Nat.mul_lt_mul_of_pos_right (show 1 < logShell m by omega) (show 0 < logShell m by omega)
+
+private theorem logShell_log (m : ℕ) :
+    Real.log (logShell m) = (2 : ℝ) ^ m * Real.log 2 := by
+  simp only [logShell, Nat.cast_pow, Nat.cast_ofNat, Real.log_pow]
+
+private theorem logShell_log_pos (m : ℕ) : 0 < Real.log (logShell m) := by
+  have h := logShell_two_le m
+  exact Real.log_pos (by exact_mod_cast (show 1 < logShell m by omega))
+
+private theorem rigidReciprocal_shell_le (m : ℕ) :
+    rigidPrimeReciprocalWeight (logShell (m + 1)) - rigidPrimeReciprocalWeight (logShell m) ≤
+      rigidPrimeTruncatedLogWeight (logShell (m + 1)) / Real.log (logShell m) := by
+  classical
+  let lo := logShell m
+  let hi := logShell (m + 1)
+  let f (n : ℕ) : ℝ := if RigidPrime n then (1 : ℝ) / n else 0
+  let g (n : ℕ) : ℝ := (if RigidPrime n then Real.log n else 0) / n
+  have hLU : lo ≤ hi := logShell_mono.monotone (Nat.le_succ m)
+  have hln : 0 < Real.log lo := logShell_log_pos m
+  have hL0 : (0 : ℝ) < lo := by
+    have h := logShell_two_le m
+    exact_mod_cast (show 0 < logShell m by omega)
+  have hterm (n : ℕ) (hn : n ∈ Finset.Ico lo hi) : f n ≤ g n / Real.log lo := by
+    by_cases hp : RigidPrime n
+    · have hn0 : (0 : ℝ) < n := by exact_mod_cast hp.1.pos
+      have hlog : Real.log lo ≤ Real.log n := Real.log_le_log hL0
+        (by exact_mod_cast (Finset.mem_Ico.mp hn).1)
+      simp only [f, g, hp, if_true]
+      rw [div_right_comm]
+      exact div_le_div_of_nonneg_right ((le_div_iff₀ hln).mpr (by simpa using hlog)) hn0.le
+    · simp [f, g, hp]
+  have hg0 (n : ℕ) : 0 ≤ g n := by
+    dsimp [g]
+    split_ifs with h
+    · exact div_nonneg (Real.log_nonneg (by exact_mod_cast h.1.one_lt.le)) (by positivity)
+    · simp
+  calc
+    _ = ∑ n ∈ Finset.Ico lo hi, f n := (Finset.sum_Ico_eq_sub f hLU).symm
+    _ ≤ ∑ n ∈ Finset.Ico lo hi, g n / Real.log lo := Finset.sum_le_sum hterm
+    _ = (∑ n ∈ Finset.Ico lo hi, g n) / Real.log lo := by rw [Finset.sum_div]
+    _ ≤ _ := div_le_div_of_nonneg_right
+      (Finset.sum_le_sum_of_subset_of_nonneg
+        (fun n hn => Finset.mem_range.mpr (Finset.mem_Ico.mp hn).2) (fun n _ _ => hg0 n)) hln.le
+
+private theorem logShell_id_le : ∀ m : ℕ, m ≤ logShell m
+  | 0 => Nat.zero_le _
+  | m + 1 => Nat.succ_le_of_lt ((logShell_id_le m).trans_lt (logShell_mono (Nat.lt_succ_self m)))
+
+private theorem logShell_find_interval (X N : ℕ) (hX : logShell N ≤ X) :
+    ∃ m : ℕ, N ≤ m ∧ logShell m ≤ X ∧ X < logShell (m + 1) := by
+  have hex : ∃ m : ℕ, X < logShell m := ⟨X + 1, (Nat.lt_succ_self X).trans_le (logShell_id_le _)⟩
+  let j := Nat.find hex
+  have hj := Nat.find_spec hex
+  change X < logShell j at hj
+  have hj0 : j ≠ 0 := by
+    intro h
+    rw [h] at hj
+    exact (not_lt_of_ge ((logShell_mono.monotone (Nat.zero_le N)).trans hX)) hj
+  let m := j - 1
+  have hms : m + 1 = j := Nat.sub_add_cancel (Nat.pos_of_ne_zero hj0)
+  have hmX : logShell m ≤ X := by
+    apply Nat.le_of_not_gt
+    intro h
+    have he : j ≤ m := Nat.find_min' hex h
+    omega
+  refine ⟨m, ?_, hmX, hms.symm ▸ hj⟩
+  apply Nat.le_of_not_gt
+  intro h
+  have hle := logShell_mono.monotone (show m + 1 ≤ N by omega)
+  rw [hms] at hle
+  exact (not_lt_of_ge (hle.trans hX)) hj
+
+private theorem logShell_log_log (m : ℕ) :
+    Real.log (Real.log (logShell m)) = (m : ℝ) * Real.log 2 + Real.log (Real.log 2) := by
+  rw [logShell_log, Real.log_mul (by positivity) (Real.log_pos (by norm_num)).ne',
+    Real.log_pow]
+
+/-- Ordinary finite reciprocal sums of the rigid primes are `o(log log X)`.
+The doubled logarithmic cutoffs make each tail shell cost arbitrarily little. -/
+theorem rigidPrimeReciprocalWeight_eventually_lt (e : ℝ) (he : 0 < e) :
+    ∀ᶠ X : ℕ in atTop, rigidPrimeReciprocalWeight X / Real.log (Real.log X) < e := by
+  let c := Real.log 2
+  have hc : 0 < c := Real.log_pos (by norm_num)
+  let d := e * c / 8
+  have hd : 0 < d := by dsimp [d]; positivity
+  obtain ⟨N, hN⟩ := eventually_atTop.mp (rigidPrimeTruncatedLogWeight_eventually_lt (d / 2) (by positivity))
+  let C := rigidPrimeReciprocalWeight (logShell N)
+  have hstep (m : ℕ) (hm : N ≤ m) :
+      rigidPrimeReciprocalWeight (logShell (m + 1)) ≤ rigidPrimeReciprocalWeight (logShell m) + d := by
+    have hmN : N ≤ logShell (m + 1) := (hm.trans (Nat.le_succ _)).trans (logShell_id_le _)
+    have he := (div_lt_iff₀ (logShell_log_pos (m + 1))).mp (hN _ hmN)
+    have hlogs : Real.log (logShell (m + 1)) = 2 * Real.log (logShell m) := by
+      rw [logShell_succ, Nat.cast_pow, Real.log_pow]
+      norm_num
+    rw [hlogs] at he
+    have hu : rigidPrimeTruncatedLogWeight (logShell (m + 1)) / Real.log (logShell m) ≤ d :=
+      (div_le_iff₀ (logShell_log_pos m)).mpr (by linarith only [he])
+    linarith only [(rigidReciprocal_shell_le m).trans hu]
+  have hGrow (m : ℕ) (hm : N ≤ m) : rigidPrimeReciprocalWeight (logShell m) ≤ C + d * m := by
+    induction m, hm using Nat.le_induction with
+    | base => exact le_add_of_nonneg_right (by positivity)
+    | succ m hm ih =>
+      have hp := (hstep m hm).trans (add_le_add_right ih d)
+      push_cast
+      linarith only [hp]
+  obtain ⟨T, hT⟩ := exists_nat_gt (max (C / d) (-2 * Real.log c / c))
+  let B := max (max T N) 1
+  apply eventually_atTop.mpr
+  refine ⟨logShell B, ?_⟩
+  intro X hX
+  obtain ⟨m, hmB, hmX, hXnext⟩ := logShell_find_interval X B hX
+  have hN' : N ≤ m := (le_max_right T N).trans ((le_max_left _ 1).trans hmB)
+  have hT' : T ≤ m := (le_max_left T N).trans ((le_max_left _ 1).trans hmB)
+  have hm1 : 1 ≤ m := (le_max_right _ 1).trans hmB
+  have hmR : (1 : ℝ) ≤ m := by exact_mod_cast hm1
+  have hmT : (T : ℝ) ≤ m := by exact_mod_cast hT'
+  have hC : C ≤ d * m := by
+    have he := (div_le_iff₀ hd).mp ((le_max_left _ _).trans (hT.le.trans hmT))
+    linarith
+  have hlogShell : (m : ℝ) * c / 2 ≤ Real.log (Real.log (logShell m)) := by
+    rw [logShell_log_log]
+    change (m : ℝ) * c / 2 ≤ (m : ℝ) * c + Real.log c
+    have he := (div_le_iff₀ hc).mp ((le_max_right _ _).trans (hT.le.trans hmT))
+    linarith
+  have hlog : Real.log (Real.log (logShell m)) ≤ Real.log (Real.log X) :=
+    Real.log_le_log (logShell_log_pos m) (Real.log_le_log
+      (by exact_mod_cast (show 0 < logShell m from (logShell_two_le m).trans_lt' (by decide))) (by exact_mod_cast hmX))
+  have hden : 0 < Real.log (Real.log X) := by
+    have hpos : 0 < (m : ℝ) * c / 2 := by positivity
+    exact hpos.trans_le (hlogShell.trans hlog)
+  apply (div_lt_iff₀ hden).mpr
+  have hbound := (rigidPrimeReciprocalWeight_mono hXnext.le).trans
+    (hGrow (m + 1) (hN'.trans (Nat.le_succ _)))
+  have hE := mul_le_mul_of_nonneg_left (hlogShell.trans hlog) he.le
+  dsimp [d] at hC hbound
+  push_cast at hbound
+  nlinarith only [hC, hbound, hE, mul_pos he hc, mul_nonneg (mul_nonneg he.le hc.le) (sub_nonneg.mpr hmR)]
+
+noncomputable def allPrimeReciprocalWeight (X : ℕ) : ℝ :=
+  ∑ p ∈ X.primesBelow, (1 : ℝ) / p
+
+theorem log_log_le_two_allPrimeReciprocalWeight {X : ℕ} (hX : 1 < X) :
+    Real.log (Real.log X) ≤ 2 * allPrimeReciprocalWeight X := by
+  classical
+  let f : ℕ →* ℝ :=
+    { toFun := fun n => (n : ℝ)⁻¹
+      map_one' := by simp
+      map_mul' := by intro a b; simp [Nat.cast_mul, mul_comm] }
+  have hf (p : ℕ) (hp : p.Prime) : ‖f p‖ < 1 := by
+    change ‖(p : ℝ)⁻¹‖ < 1
+    have hpp : (1 : ℝ) < p := by exact_mod_cast hp.one_lt
+    rw [Real.norm_of_nonneg (by positivity), inv_lt_one₀ (by positivity)]
+    exact hpp
+  obtain ⟨_, hE⟩ := EulerProduct.summable_and_hasSum_smoothNumbers_prod_primesBelow_geometric
+    (f := f) (fun hp => hf _ hp) X
+  let emb (k : Fin (X - 1)) : X.smoothNumbers :=
+    ⟨k.val + 1, Nat.mem_smoothNumbers_of_lt (by omega) (by have := k.isLt; omega)⟩
+  have hemb : Function.Injective emb := by
+    intro a b h
+    apply Fin.ext
+    have he := congrArg Subtype.val h
+    change a.val + 1 = b.val + 1 at he
+    omega
+  have hsum := hE.summable.sum_le_tsum (Finset.univ.image emb) (fun n _ =>
+    show 0 ≤ ((n : ℕ) : ℝ)⁻¹ by positivity)
+  rw [Finset.sum_image (fun a _ b _ h => hemb h)] at hsum
+  change (∑ k : Fin (X - 1), f (emb k).val) ≤ ∑' n : X.smoothNumbers, f n.val at hsum
+  rw [hE.tsum_eq] at hsum
+  have hh : (harmonic (X - 1) : ℝ) ≤ ∏ p ∈ X.primesBelow, (1 - (p : ℝ)⁻¹)⁻¹ := by
+    rw [harmonic]
+    push_cast
+    rw [← Fin.sum_univ_eq_sum_range]
+    simpa [f, emb] using hsum
+  have hlog : Real.log X ≤ ∏ p ∈ X.primesBelow, (1 - (p : ℝ)⁻¹)⁻¹ := by
+    have h := log_add_one_le_harmonic (X - 1)
+    rw [Nat.sub_add_cancel (by omega : 1 ≤ X)] at h
+    exact h.trans hh
+  have hupper : (∏ p ∈ X.primesBelow, (1 - (p : ℝ)⁻¹)⁻¹) ≤
+      Real.exp (2 * allPrimeReciprocalWeight X) := by
+    unfold allPrimeReciprocalWeight
+    rw [Finset.mul_sum, Real.exp_sum]
+    apply Finset.prod_le_prod
+    · intro p hp
+      have hp1 : (1 : ℝ) < p := by exact_mod_cast (Nat.prime_of_mem_primesBelow hp).one_lt
+      have hinv : (p : ℝ)⁻¹ < 1 := (inv_lt_one₀ (by positivity)).mpr hp1
+      exact inv_nonneg.mpr (sub_nonneg.mpr hinv.le)
+    · intro p hp
+      have hp2 : (2 : ℝ) ≤ p := by exact_mod_cast (Nat.prime_of_mem_primesBelow hp).two_le
+      have hp0 : 0 < (p : ℝ) := by linarith
+      have hinv : (p : ℝ)⁻¹ ≤ 1 / 2 := by
+        rw [← one_div]
+        exact div_le_div_of_nonneg_left (by norm_num) (by norm_num) hp2
+      have hpos : 0 < 1 - (p : ℝ)⁻¹ := by linarith
+      have hle := Real.log_le_sub_one_of_pos (inv_pos.mpr hpos)
+      have hle' : (1 - (p : ℝ)⁻¹)⁻¹ - 1 ≤ 2 * ((1 : ℝ) / p) := by
+        rw [sub_le_iff_le_add, ← one_div, div_le_iff₀ hpos, one_div]
+        nlinarith only [hinv, mul_nonneg (inv_nonneg.mpr hp0.le) (sub_nonneg.mpr hinv)]
+      rw [← Real.exp_log (inv_pos.mpr hpos)]
+      exact Real.exp_le_exp.mpr (hle.trans hle')
+  have hX' : (1 : ℝ) < X := by exact_mod_cast hX
+  have h := Real.log_le_log (Real.log_pos hX') (hlog.trans hupper)
+  rwa [Real.log_exp] at h
+
+/-- Rigid primes have zero proportion in the harmonic weighting of primes.
+This does not assert zero ordinary prime-counting density. -/
+theorem rigidPrimeHarmonicRelative_eventually_lt (e : ℝ) (he : 0 < e) :
+    ∀ᶠ X : ℕ in atTop, rigidPrimeReciprocalWeight X / allPrimeReciprocalWeight X < e := by
+  have hlog : Tendsto (fun X : ℕ => Real.log X) atTop atTop :=
+    Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  have hll : Tendsto (fun X : ℕ => Real.log (Real.log X)) atTop atTop :=
+    Real.tendsto_log_atTop.comp hlog
+  filter_upwards [rigidPrimeReciprocalWeight_eventually_lt (e / 2) (by positivity),
+    (tendsto_atTop.1 hll) 1, eventually_gt_atTop (1 : ℕ)] with X hr hl hX
+  have hpos : 0 < Real.log (Real.log X) := by linarith
+  have htotal := log_log_le_two_allPrimeReciprocalWeight hX
+  have hp : 0 < allPrimeReciprocalWeight X := by linarith
+  apply (div_lt_iff₀ hp).mpr
+  calc
+    _ < (e / 2) * Real.log (Real.log X) := (div_lt_iff₀ hpos).mp hr
+    _ ≤ _ := by
+      have hle := mul_le_mul_of_nonneg_left htotal (show 0 ≤ e / 2 by positivity)
+      nlinarith only [hle]
+
+end ExceptionalDensity
 
 /-- Only primes at or beyond the certified interval can remain in the target. -/
 theorem erdos_242_iff_rigid_remaining_after_block :
@@ -7605,6 +9093,3170 @@ theorem ES_of_properWeightedModulator {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     p * s * v = p * (s * v) := by ring
     _ = p * (t + u) := by rw [hS, add_comm]
 
+/-- Recover the short offset and retain the coefficient in the bound. -/
+theorem weighted_modulator_coordinates_and_cap {p a u t v s : ℕ}
+    (hp4 : p % 4 = 1) (hut : u ≤ t)
+    (hs : 1 < s) (hA : 4 * a * u * t = p * s + 1) (hS : s * v = u + t) :
+    ∃ r : ℕ, r % 4 = 3 ∧ r < p ∧ 4 * a * u * v = p + r ∧
+      r * s = 4 * a * u ^ 2 + 1 ∧ a * v ^ 2 * (3 * s - 1) ≤ p ^ 2 := by
+  have hsum : 4 * a * u * v * s = p * s + (4 * a * u ^ 2 + 1) := by
+    calc
+      _ = 4 * a * u * (s * v) := by ring
+      _ = 4 * a * u * t + (4 * a * u ^ 2) := by rw [hS]; ring
+      _ = _ := by rw [hA]; ring
+  have hgt : p < 4 * a * u * v := Nat.lt_of_mul_lt_mul_right (a := s) (by omega)
+  let r := 4 * a * u * v - p
+  have hR : 4 * a * u * v = p + r := by dsimp [r]; omega
+  have hr4 : r % 4 = 3 := by
+    have hd : 4 ∣ p + r := ⟨a * u * v, by rw [← hR]; ring⟩
+    have hz := Nat.mod_eq_zero_of_dvd hd
+    omega
+  have hr3 : 3 ≤ r := by omega
+  have hrs : r * s = 4 * a * u ^ 2 + 1 := by rw [hR, Nat.add_mul] at hsum; omega
+  have hle : 3 * s - 1 ≤ 4 * a * u ^ 2 := by
+    have := Nat.mul_le_mul_right s hr3
+    omega
+  have hprod : (2 * a * u * v) * s ≤ p * s + 1 := by
+    calc
+      _ = (2 * a * u) * (s * v) := by ring
+      _ ≤ (2 * a * u) * (t + t) := by
+        rw [hS]
+        exact Nat.mul_le_mul_left _ (Nat.add_le_add_right hut t)
+      _ = p * s + 1 := by
+        calc
+          _ = 4 * a * u * t := by ring
+          _ = _ := hA
+  have hmid : 2 * a * u * v ≤ p := by
+    by_contra hn
+    have hm := Nat.mul_le_mul_right s (show p + 1 ≤ 2 * a * u * v by omega)
+    rw [Nat.add_mul, one_mul] at hm
+    omega
+  have hrp : r < p := by
+    have hdouble : 4 * a * u * v = 2 * (2 * a * u * v) := by ring
+    omega
+  refine ⟨r, hr4, hrp, hR, hrs, ?_⟩
+  calc
+    a * v ^ 2 * (3 * s - 1) ≤ a * v ^ 2 * (4 * a * u ^ 2) := Nat.mul_le_mul_left _ hle
+    _ = (2 * a * u * v) ^ 2 := by ring
+    _ ≤ p ^ 2 := Nat.pow_le_pow_left hmid 2
+
+/-- A successful modulator is bounded by the input even when its
+candidate construction generates arbitrarily large modulators. -/
+theorem weighted_modulator_multiplier_bound {p a u t v s : ℕ}
+    (hp4 : p % 4 = 1) (ha : 0 < a) (hut : u ≤ t)
+    (hs : 1 < s) (hA : 4 * a * u * t = p * s + 1) (hS : s * v = u + t) :
+    v ^ 2 * (3 * s - 1) ≤ p ^ 2 := by
+  obtain ⟨r, _, _, _, _, hcap⟩ := weighted_modulator_coordinates_and_cap hp4 hut hs hA hS
+  have hm := Nat.mul_le_mul_right (v ^ 2 * (3 * s - 1)) (show (1 : ℕ) ≤ a from ha)
+  rw [one_mul, ← mul_assoc] at hm
+  exact hm.trans hcap
+
+private theorem modulator_factor_pair_bound {p s n u t : ℕ}
+    (hp4 : p % 4 = 1) (hs : 1 < s) (hf : p * s + 1 = 4 * n)
+    (hu : 0 < u) (ht : 0 < t) (hD : u * t ∣ n) (hS : s ∣ u + t) :
+    3 * s ≤ p ^ 2 + 1 := by
+  obtain ⟨a, ha⟩ := hD
+  obtain ⟨v, hv⟩ := hS
+  have he : 4 * a * u * t = p * s + 1 := by rw [hf, ha]; ring
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at he)
+  have hv0 : 0 < v := Nat.pos_of_ne_zero (fun e => by simp [e, hu.ne'] at hv)
+  have hcap : v ^ 2 * (3 * s - 1) ≤ p ^ 2 := by
+    rcases le_total u t with h | h
+    · exact weighted_modulator_multiplier_bound hp4 ha0 h hs he hv.symm
+    · exact weighted_modulator_multiplier_bound hp4 ha0 h hs
+        (by simpa only [mul_assoc, mul_comm t u] using he)
+        (by simpa only [add_comm u t] using hv.symm)
+  have hv1 : (1 : ℕ) ≤ v ^ 2 := Nat.succ_le_of_lt (Nat.pow_pos hv0)
+  have hcap' := (Nat.mul_le_mul_right (3 * s - 1) hv1).trans hcap
+  rw [one_mul] at hcap'
+  omega
+
+/-- A divisor of `(23*p+1)/12` selects the cofactor and the short offset. -/
+theorem short_weighted_of_23_divisor {p t : ℕ} (hp : 1 < p) (ht : 20 < t)
+    (ht23 : t % 23 = 20) (hd : 12 * t ∣ 23 * p + 1) :
+    ∃ r a v : ℕ, 0 < r ∧ r < p ∧ 0 < a ∧ 1 < v ∧
+      t + 3 = 23 * v ∧ 12 * a * v = p + r ∧ t * r = 3 * p + v ∧
+      23 * r = 36 * a + 1 := by
+  obtain ⟨a, ha⟩ := hd
+  let v := (t + 3) / 23
+  have hv : 23 * v = t + 3 := by dsimp [v]; omega
+  have hv1 : 1 < v := by omega
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at ha)
+  have he : 23 * (12 * a * v) = 23 * p + (36 * a + 1) := calc
+    _ = (12 * a) * (23 * v) := by ring
+    _ = (12 * a) * (t + 3) := by rw [hv]
+    _ = (12 * t) * a + 36 * a := by ring
+    _ = _ := by rw [← ha]; ring
+  let r := 12 * a * v - p
+  have hsum : 12 * a * v = p + r := by dsimp [r]; omega
+  have hr23 : 23 * r = 36 * a + 1 := by rw [hsum, Nat.mul_add] at he; omega
+  have hr : 0 < r := by omega
+  have htr : t * r = 3 * p + v := by
+    apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 23)
+    calc
+      _ = t * (23 * r) := by ring
+      _ = 3 * ((12 * t) * a) + t := by rw [hr23]; ring
+      _ = 23 * (3 * p) + (t + 3) := by rw [← ha]; ring
+      _ = 23 * (3 * p + v) := by rw [← hv]; ring
+  have hrp : r < p := by
+    have hlt : v < p * (t - 3) := by
+      have hlt' : v < t - 3 := by omega
+      exact hlt'.trans_le (by simpa only [one_mul] using
+        (Nat.mul_le_mul_right (t - 3) (show 1 ≤ p by omega)))
+    have hep : p * (t - 3) + 3 * p = t * p := by
+      calc
+        _ = p * ((t - 3) + 3) := by ring
+        _ = t * p := by rw [Nat.sub_add_cancel (by omega : 3 ≤ t), Nat.mul_comm]
+    apply Nat.lt_of_mul_lt_mul_left (a := t)
+    omega
+  exact ⟨r, a, v, hr, hrp, ha0, hv1, hv.symm, hsum, htr, hr23⟩
+
+theorem ES_of_23_divisor {p t : ℕ} (hp : 1 < p) (ht : 20 < t)
+    (ht23 : t % 23 = 20) (hd : 12 * t ∣ 23 * p + 1) : ES p := by
+  obtain ⟨r, a, v, hr, _, _, hv, _, hsum, htr, _⟩ := short_weighted_of_23_divisor hp ht ht23 hd
+  apply es_of_weighted_offset_pair (p := p) (r := r) (u := 3) (v := v)
+    (by omega) hr (by decide) (by omega)
+  · exact ⟨a, by rw [← hsum]; ring⟩
+  · exact ⟨t, by simpa only [Nat.mul_comm p 3, Nat.mul_comm r t] using htr.symm⟩
+
+section SignedFactors23
+
+open scoped Pointwise
+
+/-- Exponents realized by splitting the supplied factors between two
+disjoint products, or leaving each factor unused. -/
+def signedExponentSums {q : ℕ} : List (ℕ × ZMod q) → Finset (ZMod q)
+  | [] => {0}
+  | f :: fs => ({0, f.2, -f.2} : Finset (ZMod q)) + signedExponentSums fs
+
+private theorem signedExponentSums_zero {q : ℕ} (fs : List (ℕ × ZMod q)) :
+    0 ∈ signedExponentSums fs := by
+  induction fs with
+  | nil => simp [signedExponentSums]
+  | cons f fs ih => exact Finset.mem_add.mpr ⟨0, by simp, 0, ih, by simp⟩
+
+/-- Each nonzero exponent adds two to the lower bound until the prime
+order exponent group is covered. -/
+theorem signedExponentSums_card {q : ℕ} (hq : q.Prime) (hq2 : 2 < q)
+    (fs : List (ℕ × ZMod q)) (h : ∀ f ∈ fs, f.2 ≠ 0) :
+    min q (2 * fs.length + 1) ≤ (signedExponentSums fs).card := by
+  letI : Fact q.Prime := ⟨hq⟩
+  have htwo : (2 : ZMod q) ≠ 0 := by
+    intro h0
+    have hd := (ZMod.natCast_zmod_eq_zero_iff_dvd 2 q).mp h0
+    exact (not_le_of_gt hq2) (Nat.le_of_dvd (by decide) hd)
+  induction fs with
+  | nil => simpa [signedExponentSums] using (min_le_right q 1)
+  | cons f fs ih =>
+    have hf := h f List.mem_cons_self
+    have hi := ih (fun w hw => h w (List.mem_cons_of_mem f hw))
+    have hne : f.2 ≠ -f.2 := by
+      intro he
+      have hm : (2 : ZMod q) * f.2 = 0 := by linear_combination he
+      exact hf ((mul_eq_zero.mp hm).resolve_left htwo)
+    let F : Finset (ZMod q) := {0, f.2, -f.2}
+    have hc : F.card = 3 := by
+      simp [F, Finset.card_insert_of_not_mem, hf, hne, Ne.symm hf]
+    have hb := ZMod.cauchy_davenport hq (s := F) (t := signedExponentSums fs)
+      ⟨0, by simp [F]⟩ ⟨0, signedExponentSums_zero fs⟩
+    rw [hc] at hb
+    change _ ≤ (signedExponentSums (f :: fs)).card at hb
+    simp only [List.length_cons]
+    omega
+
+theorem signedExponentSums_eq_univ {q : ℕ} [NeZero q] (hq : q.Prime) (hq2 : 2 < q)
+    (fs : List (ℕ × ZMod q)) (h : ∀ f ∈ fs, f.2 ≠ 0) (hlen : q ≤ 2 * fs.length + 1) :
+    signedExponentSums fs = Finset.univ := by
+  apply Finset.eq_of_subset_of_card_le (Finset.subset_univ _)
+  rw [Finset.card_univ, ZMod.card]
+  simpa only [min_eq_left hlen] using signedExponentSums_card hq hq2 fs h
+
+private theorem power_residue_add {q s : ℕ} [NeZero q] (g : ZMod s) (hg : g ^ q = 1)
+    (x y : ZMod q) : g ^ (x + y).val = g ^ x.val * g ^ y.val := by
+  rw [← pow_add, ZMod.val_add]
+  have he := Nat.mod_add_div (x.val + y.val) q
+  conv_rhs => rw [← he, pow_add, pow_mul, hg, one_pow, mul_one]
+
+private theorem signedExponentSums_rep {q s : ℕ} [NeZero q]
+    (g : ZMod s) (hg : g ^ q = 1) (fs : List (ℕ × ZMod q)) (z : ZMod q)
+    (h : ∀ f ∈ fs, 0 < f.1 ∧ (f.1 : ZMod s) = g ^ f.2.val)
+    (hz : z ∈ signedExponentSums fs) :
+    ∃ u t d : ℕ, 0 < u ∧ 0 < t ∧ u * t * d = (fs.map Prod.fst).prod ∧
+      (u : ZMod s) = g ^ z.val * (t : ZMod s) := by
+  induction fs generalizing z with
+  | nil =>
+    have e : z = 0 := by simpa [signedExponentSums] using hz
+    exact ⟨1, 1, 1, by decide, by decide, rfl, by rw [e]; simp⟩
+  | cons f fs ih =>
+    obtain ⟨a, ha, b, hb, rfl⟩ := Finset.mem_add.mp hz
+    obtain ⟨u, t, d, hu, ht, hprod, he⟩ :=
+      ih b (fun x hx => h x (List.mem_cons_of_mem _ hx)) hb
+    have hf := h f List.mem_cons_self
+    have hcases : a = 0 ∨ a = f.2 ∨ a = -f.2 := by simpa using ha
+    rcases hcases with rfl | rfl | rfl
+    · refine ⟨u, t, f.1 * d, hu, ht, ?_, by simpa using he⟩
+      simp only [List.map_cons, List.prod_cons, ← hprod]
+      ring
+    · refine ⟨f.1 * u, t, d, Nat.mul_pos hf.1 hu, ht, ?_, ?_⟩
+      · simp only [List.map_cons, List.prod_cons, ← hprod]; ring
+      · rw [Nat.cast_mul, hf.2, he, power_residue_add g hg]; ring
+    · refine ⟨u, f.1 * t, d, hu, Nat.mul_pos hf.1 ht, ?_, ?_⟩
+      · simp only [List.map_cons, List.prod_cons, ← hprod]; ring
+      · have hh : g ^ (-f.2).val * g ^ f.2.val = 1 := by
+          rw [← power_residue_add g hg, neg_add_cancel]
+          simp
+        rw [Nat.cast_mul, hf.2, he, power_residue_add g hg]
+        calc
+          _ = (g ^ (-f.2).val * g ^ f.2.val) * (g ^ b.val * (t : ZMod s)) := by
+            rw [hh, one_mul]
+          _ = _ := by ring
+
+private theorem weighted_pair_of_signedExponentSums {p s q f : ℕ} [NeZero q]
+    (g : ZMod s) (hg : g ^ q = 1)
+    {z : ZMod q} {fs : List (ℕ × ZMod q)}
+    (hf : 0 < f) (hfz : (f : ZMod s) = -(g ^ z.val))
+    (hfs : ∀ w ∈ fs, 0 < w.1 ∧ (w.1 : ZMod s) = g ^ w.2.val)
+    (hz : z ∈ signedExponentSums fs) (hd : 4 * f * (fs.map Prod.fst).prod ∣ s * p + 1) :
+    ∃ a u v t : ℕ, 0 < a ∧ 0 < u ∧ 0 < v ∧ 0 < t ∧
+      4 * a * u * t = p * s + 1 ∧ s * v = u + t := by
+  obtain ⟨k, hk⟩ := hd
+  obtain ⟨u, t, d, hu, ht, hprod, he⟩ := signedExponentSums_rep g hg fs z hfs hz
+  let T := f * t
+  let a := d * k
+  have hT : 0 < T := Nat.mul_pos hf ht
+  have hA : 4 * a * u * T = p * s + 1 := by
+    rw [Nat.mul_comm p s, hk, ← hprod]
+    dsimp [a, T]
+    ring
+  have ha : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at hA)
+  have hC : ((u + T : ℕ) : ZMod s) = 0 := by
+    dsimp only [T]
+    rw [Nat.cast_add, Nat.cast_mul, hfz, he]
+    ring
+  obtain ⟨v, hv⟩ := (ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mp hC
+  have hv0 : 0 < v := Nat.pos_of_ne_zero (fun e => by simp [e, hu.ne'] at hv)
+  exact ⟨a, u, v, T, ha, hu, hv0, hT, hA, hv.symm⟩
+
+/-- Signed-factor matching at any modulus with a chosen cyclic subgroup. -/
+theorem ES_of_signedExponentSums {p s q f : ℕ} [NeZero q]
+    (hp : p.Prime) (hp4 : p % 4 = 1) (g : ZMod s) (hg : g ^ q = 1)
+    {z : ZMod q} {fs : List (ℕ × ZMod q)}
+    (hf : 0 < f) (hfz : (f : ZMod s) = -(g ^ z.val))
+    (hfs : ∀ w ∈ fs, 0 < w.1 ∧ (w.1 : ZMod s) = g ^ w.2.val)
+    (hz : z ∈ signedExponentSums fs) (hd : 4 * f * (fs.map Prod.fst).prod ∣ s * p + 1) : ES p := by
+  obtain ⟨a, u, v, T, ha, hu, hv0, hT, hA, hv⟩ :=
+    weighted_pair_of_signedExponentSums g hg hf hfz hfs hz hd
+  refine (ES_iff_factor_template hp hp4).mpr ⟨a, u, v, T, ha, hu, hv0, hT, Or.inr ?_⟩
+  rw [hA, Nat.add_sub_cancel]
+  calc
+    p * s * v = p * (u + T) := by rw [← hv]; ring
+    _ = p * (T + u) := by rw [add_comm]
+
+/-- The input supplies the modulus, subgroup generator, and factorization. -/
+def SignedFactorModulatorWitness (p : ℕ) : Prop :=
+  ∃ s q f : ℕ, ∃ g : ZMod s, ∃ z : ZMod q, ∃ fs : List (ℕ × ZMod q),
+    1 < q ∧ g ^ q = 1 ∧ 0 < f ∧ (f : ZMod s) = -(g ^ z.val) ∧
+    (∀ w ∈ fs, 0 < w.1 ∧ (w.1 : ZMod s) = g ^ w.2.val) ∧
+    z ∈ signedExponentSums fs ∧ 4 * f * (fs.map Prod.fst).prod ∣ s * p + 1
+
+theorem ES_of_signedFactorModulatorWitness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : SignedFactorModulatorWitness p) : ES p := by
+  obtain ⟨s, q, f, g, z, fs, hq, hg, hf, hfz, hfs, hz, hd⟩ := h
+  letI : NeZero q := ⟨by omega⟩
+  exact ES_of_signedExponentSums hp hp4 g hg hf hfz hfs hz hd
+
+/-- If the generator and the factor list are unrestricted, a known
+weighted pair already supplies a signed witness with a singleton list. -/
+theorem signedFactorModulatorWitness_of_weighted_pair {p s a u v t : ℕ}
+    (hs : 0 < s) (hu : 0 < u) (ht : 0 < t)
+    (hA : 4 * a * u * t = p * s + 1) (hS : s * v = u + t) :
+    SignedFactorModulatorWitness p := by
+  letI : NeZero s := ⟨hs.ne'⟩
+  have h : (u : ZMod s) * (4 * (a : ZMod s) * t) = 1 := by
+    have hc := congrArg (fun n : ℕ => (n : ZMod s)) hA
+    push_cast at hc
+    rw [ZMod.natCast_self, mul_zero, zero_add] at hc
+    linear_combination hc
+  obtain ⟨w, hw⟩ := isUnit_of_mul_eq_one _ _ h
+  let q := 2 * Fintype.card (ZMod s)ˣ
+  have hq : 1 < q := by
+    have hp : 0 < Fintype.card (ZMod s)ˣ := Fintype.card_pos_iff.mpr ⟨w⟩
+    dsimp [q]
+    omega
+  have hg : (u : ZMod s) ^ q = 1 := by
+    have huPow : w ^ Fintype.card (ZMod s)ˣ = 1 := pow_card_eq_one
+    have hW : (w : ZMod s) ^ Fintype.card (ZMod s)ˣ = 1 := by
+      simpa only [Units.val_pow_eq_pow_val, Units.val_one] using
+        congrArg (fun x : (ZMod s)ˣ => (x : ZMod s)) huPow
+    dsimp [q]
+    rw [← hw, mul_comm, pow_mul, hW, one_pow]
+  have hsum : (t : ZMod s) = -(u : ZMod s) := by
+    have hc := congrArg (fun n : ℕ => (n : ZMod s)) hS
+    push_cast at hc
+    rw [ZMod.natCast_self, zero_mul] at hc
+    linear_combination -hc
+  have hv1 : (1 : ZMod q).val = 1 := ZMod.val_one'' (by omega)
+  refine ⟨s, q, t, (u : ZMod s), (1 : ZMod q), [(u, 1)], hq, hg, ht, ?_, ?_, ?_, ?_⟩
+  · simpa only [hv1, pow_one] using hsum
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨hu, by simp [hv1]⟩
+  · exact Finset.mem_add.mpr ⟨1, by simp, 0, by simp [signedExponentSums], by simp⟩
+  · exact ⟨a, by rw [mul_comm s p, ← hA]; simp only [List.map_cons, List.map_nil, List.prod_cons,
+      List.prod_nil, mul_one]; ring⟩
+
+/-- With no restrictions on its parameters, the signed predicate is
+exactly the weighted modulator branch, not a proper subfamily. -/
+theorem signedFactorModulatorWitness_iff_weighted_pair {p : ℕ} :
+    SignedFactorModulatorWitness p ↔
+      ∃ s a u v t : ℕ, 0 < s ∧ 0 < a ∧ 0 < u ∧ 0 < v ∧ 0 < t ∧
+        4 * a * u * t = p * s + 1 ∧ s * v = u + t := by
+  constructor
+  · rintro ⟨s, q, f, g, z, fs, hq, hg, hf, hfz, hfs, hz, hd⟩
+    letI : NeZero q := ⟨by omega⟩
+    obtain ⟨a, u, v, t, ha, hu, hv, ht, hA, hS⟩ :=
+      weighted_pair_of_signedExponentSums g hg hf hfz hfs hz hd
+    have hs : 0 < s := Nat.pos_of_ne_zero (fun e => by
+      rw [e, zero_mul] at hS
+      omega)
+    exact ⟨s, a, u, v, t, hs, ha, hu, hv, ht, hA, hS⟩
+  · rintro ⟨s, a, u, v, t, hs, _, hu, _, ht, hA, hS⟩
+    exact signedFactorModulatorWitness_of_weighted_pair hs hu ht hA hS
+
+theorem ES_iff_ED2_or_signedFactorModulatorWitness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    ES p ↔ ED2Witness p ∨ SignedFactorModulatorWitness p := by
+  constructor
+  · intro h
+    obtain ⟨a, u, v, t, ha, hu, hv, ht, h | h⟩ := (ES_iff_factor_template hp hp4).mp h
+    · let q := 4 * a * u * t - 1
+      have he : 4 * a * u * t = q + 1 := by
+        have := template_denominator_gt ha hu ht
+        dsimp [q]
+        omega
+      have hqt : q.Coprime t :=
+        (Nat.coprime_add_self_right.mpr (Nat.coprime_one_right q)).of_dvd_right
+          (by rw [add_comm, ← he]; exact Nat.dvd_mul_left t _)
+      have hsum : t * (p + 4 * a * u ^ 2) = (p * t + u) + q * u := by
+        calc
+          _ = p * t + (4 * a * u * t) * u := by ring
+          _ = _ := by rw [he]; ring
+      have hd : q ∣ p + 4 * a * u ^ 2 := hqt.dvd_of_dvd_mul_left
+        (by rw [hsum]; exact Nat.dvd_add ⟨v, h.symm⟩ (Nat.dvd_mul_right q u))
+      exact Or.inl ⟨a, u, t, ha, hu, ht, hd⟩
+    · obtain ⟨s, hs⟩ := weighted_template_prime_dvd hp ha hu ht h
+      have hpos : 0 < 4 * a * u * t := by positivity
+      have hA : 4 * a * u * t = p * s + 1 := by omega
+      have hS : s * v = u + t := by
+        apply Nat.eq_of_mul_eq_mul_left hp.pos
+        rw [← mul_assoc, ← hs, h, add_comm u t]
+      have hs0 : 0 < s := Nat.pos_of_ne_zero (fun e => by
+        rw [e, zero_mul] at hS
+        omega)
+      exact Or.inr (signedFactorModulatorWitness_of_weighted_pair hs0 hu ht hA hS)
+  · rintro (h | h)
+    · exact ES_of_ED2Witness hp.pos h
+    · exact ES_of_signedFactorModulatorWitness hp hp4 h
+
+private def pow23 (z : ZMod 11) : ZMod 23 := 2 ^ z.val
+
+private theorem pow23_add : ∀ x y, pow23 (x + y) = pow23 x * pow23 y := by decide
+private theorem pow23_zero : pow23 0 = 1 := by decide
+
+private def signedSums23 : List (ℕ × ZMod 11) → Finset (ZMod 11)
+  | [] => {0}
+  | q :: qs => ({0, q.2, -q.2} : Finset (ZMod 11)) + signedSums23 qs
+
+private theorem signedSums23_zero (qs : List (ℕ × ZMod 11)) : 0 ∈ signedSums23 qs := by
+  induction qs with
+  | nil => simp [signedSums23]
+  | cons q qs ih =>
+    exact Finset.mem_add.mpr ⟨0, by simp, 0, ih, by simp⟩
+
+private theorem signedSums23_card (qs : List (ℕ × ZMod 11))
+    (h : ∀ q ∈ qs, q.2 ≠ 0) : min 11 (2 * qs.length + 1) ≤ (signedSums23 qs).card := by
+  induction qs with
+  | nil => decide
+  | cons q qs ih =>
+    have hq := h q List.mem_cons_self
+    have hi := ih (fun w hw => h w (List.mem_cons_of_mem q hw))
+    have hne : ∀ x : ZMod 11, x ≠ 0 → x ≠ -x := by decide
+    let F : Finset (ZMod 11) := {0, q.2, -q.2}
+    have hc : F.card = 3 := by
+      simp [F, Finset.card_insert_of_not_mem, hq, hne q.2 hq, Ne.symm hq]
+    have hb := ZMod.cauchy_davenport (show Nat.Prime 11 by decide)
+      (s := F) (t := signedSums23 qs) ⟨0, by simp [F]⟩ ⟨0, signedSums23_zero qs⟩
+    rw [hc] at hb
+    change _ ≤ (signedSums23 (q :: qs)).card at hb
+    simp only [List.length_cons]
+    omega
+
+private theorem signedSums23_rep (qs : List (ℕ × ZMod 11)) (z : ZMod 11)
+    (h : ∀ q ∈ qs, 0 < q.1 ∧ (q.1 : ZMod 23) = pow23 q.2)
+    (hz : z ∈ signedSums23 qs) : ∃ u t d : ℕ, 0 < u ∧ 0 < t ∧
+      u * t * d = (qs.map Prod.fst).prod ∧ (u : ZMod 23) = pow23 z * (t : ZMod 23) := by
+  induction qs generalizing z with
+  | nil =>
+    have e : z = 0 := by simpa [signedSums23] using hz
+    exact ⟨1, 1, 1, by decide, by decide, rfl, by rw [e, pow23_zero]; simp⟩
+  | cons q qs ih =>
+    obtain ⟨a, ha, b, hb, rfl⟩ := Finset.mem_add.mp hz
+    obtain ⟨u, t, d, hu, ht, hprod, he⟩ := ih b (fun q hq => h q (List.mem_cons_of_mem _ hq)) hb
+    have hq := h q List.mem_cons_self
+    have ha' : a = 0 ∨ a = q.2 ∨ a = -q.2 := by simpa using ha
+    rcases ha' with rfl | rfl | rfl
+    · refine ⟨u, t, q.1 * d, hu, ht, ?_, by simpa using he⟩
+      simp only [List.map_cons, List.prod_cons, ← hprod]
+      ring
+    · refine ⟨q.1 * u, t, d, Nat.mul_pos hq.1 hu, ht, ?_, ?_⟩
+      · simp only [List.map_cons, List.prod_cons, ← hprod]; ring
+      · rw [Nat.cast_mul, hq.2, he, pow23_add]; ring
+    · refine ⟨u, q.1 * t, d, hu, Nat.mul_pos hq.1 ht, ?_, ?_⟩
+      · simp only [List.map_cons, List.prod_cons, ← hprod]; ring
+      · have hh : pow23 (-q.2) * pow23 q.2 = 1 := by rw [← pow23_add, neg_add_cancel, pow23_zero]
+        rw [Nat.cast_mul, hq.2, he, pow23_add]
+        calc
+          _ = (pow23 (-q.2) * pow23 q.2) * (pow23 b * (t : ZMod 23)) := by rw [hh, one_mul]
+          _ = _ := by ring
+
+private theorem signedSums23_five {qs : List (ℕ × ZMod 11)} (hlen : 5 ≤ qs.length)
+    (h : ∀ q ∈ qs, q.2 ≠ 0) (z : ZMod 11) : z ∈ signedSums23 qs := by
+  have hc := signedSums23_card qs h
+  have hf : Fintype.card (ZMod 11) = 11 := ZMod.card 11
+  have hall : signedSums23 qs = Finset.univ := Finset.eq_of_subset_of_card_le (Finset.subset_univ _) (by
+    rw [Finset.card_univ, hf]; omega)
+  simp [hall]
+
+/-- One nonsquare factor and five nonidentity square factors of
+`(23*p+1)/4`, with multiplicity. Each listed exponent records a residue. -/
+def SignedFactors23 (p : ℕ) : Prop :=
+  ∃ q : ℕ, ∃ z : ZMod 11, ∃ qs : List (ℕ × ZMod 11),
+    0 < q ∧ (q : ZMod 23) = -(2 ^ z.val) ∧ 5 ≤ qs.length ∧
+    (∀ w ∈ qs, 0 < w.1 ∧ w.2 ≠ 0 ∧ (w.1 : ZMod 23) = 2 ^ w.2.val) ∧
+    4 * q * (qs.map Prod.fst).prod ∣ 23 * p + 1
+
+private theorem es_of_signedSums23 {p q : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    {z : ZMod 11} {qs : List (ℕ × ZMod 11)} (hq : 0 < q) (hqz : (q : ZMod 23) = -pow23 z)
+    (hqs : ∀ w ∈ qs, 0 < w.1 ∧ (w.1 : ZMod 23) = pow23 w.2)
+    (hz : z ∈ signedSums23 qs) (hd : 4 * q * (qs.map Prod.fst).prod ∣ 23 * p + 1) : ES p := by
+  obtain ⟨k, hk⟩ := hd
+  obtain ⟨u, t, d, hu, ht, hprod, he⟩ := signedSums23_rep qs z hqs hz
+  let T := q * t
+  let a := d * k
+  have hT : 0 < T := Nat.mul_pos hq ht
+  have hA : 4 * a * u * T = p * 23 + 1 := by
+    rw [Nat.mul_comm p 23, hk, ← hprod]
+    dsimp [a, T]
+    ring
+  have ha : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at hA)
+  have hC : ((u + T : ℕ) : ZMod 23) = 0 := by
+    dsimp only [T]
+    rw [Nat.cast_add, Nat.cast_mul, hqz, he]
+    unfold pow23
+    ring
+  obtain ⟨v, hv⟩ := (ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mp hC
+  have hv0 : 0 < v := Nat.pos_of_ne_zero (fun e => by simp [e, hu.ne'] at hv)
+  refine (ES_iff_factor_template hp hp4).mpr ⟨a, u, v, T, ha, hu, hv0, hT, Or.inr ?_⟩
+  rw [hA, Nat.add_sub_cancel]
+  calc
+    p * 23 * v = p * (u + T) := by rw [hv]; ring
+    _ = p * (T + u) := by rw [add_comm]
+
+/-- Signed products need not individually contain the old target divisor:
+Cauchy–Davenport makes their ratios cover the square subgroup. -/
+theorem ES_of_signedFactors23 {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : SignedFactors23 p) : ES p := by
+  obtain ⟨q, z, qs, hq, hqz, hlen, hqs, hd⟩ := h
+  exact es_of_signedSums23 hp hp4 hq hqz
+    (fun w hw => ⟨(hqs w hw).1, (hqs w hw).2.2⟩)
+    (signedSums23_five hlen (fun w hw => (hqs w hw).2.1) z) hd
+
+/-- After removing the forced factors `2` and `3`, either a single
+nonresidue already matches, or one additional nonidentity square factor
+allows every nonresidue to match. -/
+def BaseSignedFactors23 (p : ℕ) : Prop :=
+  ∃ q : ℕ, ∃ z : ZMod 11, 0 < q ∧ (q : ZMod 23) = -(2 ^ z.val) ∧
+    ((z ≠ 5 ∧ z ≠ 6 ∧ 24 * q ∣ 23 * p + 1) ∨
+      ∃ b : ℕ, ∃ w : ZMod 11, 0 < b ∧ w ≠ 0 ∧ (b : ZMod 23) = 2 ^ w.val ∧
+        24 * q * b ∣ 23 * p + 1)
+
+private theorem signedSums23_two_three :
+    ∀ z : ZMod 11, z ≠ 5 → z ≠ 6 → z ∈ signedSums23 [(2, 1), (3, 8)] := by decide
+
+private theorem signedSums23_extend_two_three :
+    ∀ w : ZMod 11, w ≠ 0 → ∀ z : ZMod 11,
+      z ∈ ({0, w, -w} : Finset (ZMod 11)) + signedSums23 [(2, 1), (3, 8)] := by decide
+
+theorem ES_of_baseSignedFactors23 {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : BaseSignedFactors23 p) : ES p := by
+  obtain ⟨q, z, hq, hqz, h⟩ := h
+  rcases h with ⟨h5, h6, hd⟩ | ⟨b, w, hb, hw, hbw, hd⟩
+  · apply es_of_signedSums23 (qs := [(2, 1), (3, 8)]) hp hp4 hq hqz
+      (hz := signedSums23_two_three z h5 h6)
+    · intro c hc
+      simp at hc
+      rcases hc with rfl | rfl <;> decide
+    · simpa only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
+        show (2 : ℕ) * 3 = 6 by decide, show ∀ q : ℕ, 4 * q * 6 = 24 * q by intro; ring] using hd
+  · apply es_of_signedSums23 (qs := [(b, w), (2, 1), (3, 8)]) hp hp4 hq hqz
+      (hz := signedSums23_extend_two_three w hw z)
+    · intro c hc
+      simp at hc
+      rcases hc with rfl | rfl | rfl
+      · exact ⟨hb, hbw⟩
+      · decide
+      · decide
+    · change 4 * q * (b * (2 * (3 * 1))) ∣ 23 * p + 1
+      rw [show 4 * q * (b * (2 * (3 * 1))) = 24 * q * b by ring]
+      exact hd
+
+/-- The eleven nonzero square residues, represented by their powers of 2. -/
+def SquareResidue23 (x : ZMod 23) : Prop :=
+  ∃ z : ZMod 11, x = 2 ^ z.val
+
+private instance squareResidue23Decidable (x : ZMod 23) : Decidable (SquareResidue23 x) :=
+  inferInstanceAs (Decidable (∃ z : ZMod 11, x = 2 ^ z.val))
+
+/-- The two possible obstructions at modulator 23, after removing `2*3`. -/
+def Modulator23Obstruction (m : ℕ) : Prop :=
+  (∀ d : ℕ, d ∣ m → SquareResidue23 (d : ZMod 23)) ∨
+    ∃ a b : ℕ, m = a * b ∧ (a : ZMod 23) = 5 ∧ (b : ZMod 23) = 14 ∧
+      (∀ d : ℕ, d ∣ a → (d : ZMod 23) = 1 ∨ (d : ZMod 23) = 5) ∧
+      (∀ d : ℕ, d ∣ b → (d : ZMod 23) = 1 ∨ (d : ZMod 23) = 14)
+
+private theorem outside_squares23 :
+    ∀ x : ZMod 23, x ≠ 0 → ¬ SquareResidue23 x → ∃ z : ZMod 11, x = -pow23 z := by decide
+
+private theorem missing_square23_exponents :
+    ∀ z : ZMod 11, z = 5 ∨ z = 6 → -pow23 z = 5 ∨ -pow23 z = 14 := by decide
+
+private theorem opposite_bad_residue23 :
+    ∀ x y : ZMod 23, (x = 5 ∨ x = 14) → x * y = 1 →
+      (x = 5 ∧ y = 14) ∨ (x = 14 ∧ y = 5) := by decide
+
+private theorem bad_residue23_nonsquare :
+    ∀ x : ZMod 23, (x = 5 ∨ x = 14) → ¬ SquareResidue23 x := by decide
+
+private theorem residue23_not_one_within_bad :
+    ∀ x y : ZMod 23, (x = 5 ∨ x = 14) → (y = 5 ∨ y = 14) →
+      x ≠ y → ∀ z : ZMod 23, x * z = y → SquareResidue23 z ∧ z ≠ 1 := by decide
+
+theorem modulator23_obstruction_of_no_base {p m : ℕ} (hm : 24 * m = 23 * p + 1)
+    (hno : ¬ BaseSignedFactors23 p) : Modulator23Obstruction m := by
+  have hM : (m : ZMod 23) = 1 := by
+    have he := congrArg (fun n : ℕ => (n : ZMod 23)) hm
+    push_cast at he
+    change (24 : ZMod 23) * (m : ZMod 23) = 23 * (p : ZMod 23) + 1 at he
+    simpa only [show (24 : ZMod 23) = 1 by decide, show (23 : ZMod 23) = 0 by decide,
+      one_mul, zero_mul, zero_add] using he
+  have hm0 : 0 < m := by omega
+  have hneg {d : ℕ} (hd : d ∣ m) (hn : ¬ SquareResidue23 (d : ZMod 23)) :
+      (d : ZMod 23) = 5 ∨ (d : ZMod 23) = 14 := by
+    have hd0 : (d : ZMod 23) ≠ 0 := by
+      intro hz
+      have h23 := ((ZMod.natCast_zmod_eq_zero_iff_dvd d 23).mp hz).trans hd
+      have hz' := (ZMod.natCast_zmod_eq_zero_iff_dvd m 23).mpr h23
+      rw [hM] at hz'
+      exact (by decide : (1 : ZMod 23) ≠ 0) hz'
+    obtain ⟨z, hz⟩ := outside_squares23 d hd0 hn
+    have hzbad : z = 5 ∨ z = 6 := by
+      apply Classical.byContradiction
+      intro hb
+      exact hno ⟨d, z, Nat.pos_of_dvd_of_pos hd hm0, hz, Or.inl
+        ⟨fun h => hb (Or.inl h), fun h => hb (Or.inr h),
+          hm ▸ Nat.mul_dvd_mul_left 24 hd⟩⟩
+    rw [hz]
+    exact missing_square23_exponents z hzbad
+  have hone {q d : ℕ} (hd : q * d ∣ m) (hn : ¬ SquareResidue23 (q : ZMod 23))
+      (hs : SquareResidue23 (d : ZMod 23)) : (d : ZMod 23) = 1 := by
+    obtain ⟨w, hw⟩ := hs
+    apply Classical.byContradiction
+    intro hne
+    have hw0 : w ≠ 0 := fun h => hne (hw.trans (by rw [h]; decide))
+    have hqD := (Nat.dvd_mul_right q d).trans hd
+    have hdD := (Nat.dvd_mul_left d q).trans hd
+    obtain ⟨z, hz⟩ := outside_squares23 q (by
+      rcases hneg hqD hn with e | e <;> rw [e] <;> decide) hn
+    exact hno ⟨q, z, Nat.pos_of_dvd_of_pos hqD hm0, hz, Or.inr
+      ⟨d, w, Nat.pos_of_dvd_of_pos hdD hm0, hw0, hw, by
+        rw [mul_assoc, ← hm]
+        exact Nat.mul_dvd_mul_left 24 hd⟩⟩
+  by_cases hS : ∀ d : ℕ, d ∣ m → SquareResidue23 (d : ZMod 23)
+  · exact Or.inl hS
+  push_neg at hS
+  obtain ⟨a, ha, haN⟩ := hS
+  obtain ⟨b, hab⟩ := ha
+  have hM' : (a : ZMod 23) * (b : ZMod 23) = 1 := by
+    rw [← Nat.cast_mul, ← hab, hM]
+  have hAB := opposite_bad_residue23 a b (hneg ⟨b, hab⟩ haN) hM'
+  have hshape {u v : ℕ} (hprod : m = u * v)
+      (hu : (u : ZMod 23) = 5 ∨ (u : ZMod 23) = 14)
+      (hv : (v : ZMod 23) = 5 ∨ (v : ZMod 23) = 14) :
+      ∀ d : ℕ, d ∣ u → (d : ZMod 23) = 1 ∨ (d : ZMod 23) = (u : ZMod 23) := by
+    intro d hd
+    have haux {k : ℕ} (hk : k ∣ u) (hs : SquareResidue23 (k : ZMod 23)) :
+        (k : ZMod 23) = 1 := by
+      apply hone (q := v) _ (bad_residue23_nonsquare _ hv) hs
+      rw [hprod, mul_comm u v]
+      exact Nat.mul_dvd_mul_left _ hk
+    by_cases hDS : SquareResidue23 (d : ZMod 23)
+    · exact Or.inl (haux hd hDS)
+    right
+    apply Classical.byContradiction
+    intro h
+    obtain ⟨k, hk⟩ := hd
+    have hkm : (d : ZMod 23) * (k : ZMod 23) = (u : ZMod 23) := by
+      rw [← Nat.cast_mul, ← hk]
+    have hdM : d ∣ m := (show d ∣ u from ⟨k, hk⟩).trans
+      (hprod.symm ▸ Nat.dvd_mul_right u v)
+    obtain ⟨hs, hn⟩ := residue23_not_one_within_bad d u (hneg hdM hDS) hu h k hkm
+    exact hn (haux ⟨d, hk.trans (mul_comm d k)⟩ hs)
+  apply Or.inr
+  rcases hAB with ⟨ha5, hb14⟩ | ⟨ha14, hb5⟩
+  · exact ⟨a, b, hab, ha5, hb14,
+      fun d hd => by simpa [ha5] using hshape hab (Or.inl ha5) (Or.inr hb14) d hd,
+      fun d hd => by simpa [hb14] using hshape (hab.trans (mul_comm a b)) (Or.inr hb14) (Or.inl ha5) d hd⟩
+  · exact ⟨b, a, hab.trans (mul_comm a b), hb5, ha14,
+      fun d hd => by simpa [hb5] using hshape (hab.trans (mul_comm a b)) (Or.inl hb5) (Or.inr ha14) d hd,
+      fun d hd => by simpa [ha14] using hshape hab (Or.inr ha14) (Or.inl hb5) d hd⟩
+
+private theorem square23_mul {x y : ZMod 23}
+    (hx : SquareResidue23 x) (hy : SquareResidue23 y) : SquareResidue23 (x * y) := by
+  obtain ⟨a, rfl⟩ := hx
+  obtain ⟨b, rfl⟩ := hy
+  exact ⟨a + b, (pow23_add a b).symm⟩
+
+private theorem square23_no_opposite :
+    ∀ x y : ZMod 23, SquareResidue23 x → SquareResidue23 y → x + y ≠ 0 := by decide
+
+private def Bad23DivisorResidue (x : ZMod 23) : Prop :=
+  ∃ i : Fin 7, i.val ∣ 6 ∧ ∃ a b : Bool,
+    x = (i.val : ZMod 23) * (if a then 5 else 1) * (if b then 14 else 1)
+
+private instance (x : ZMod 23) : Decidable (Bad23DivisorResidue x) :=
+  inferInstanceAs (Decidable (∃ i : Fin 7, i.val ∣ 6 ∧ ∃ a b : Bool,
+    x = (i.val : ZMod 23) * (if a then 5 else 1) * (if b then 14 else 1)))
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem bad23DivisorResidue_no_opposite :
+    ∀ x y : ZMod 23, Bad23DivisorResidue x → Bad23DivisorResidue y → x + y ≠ 0 := by decide
+
+/-- In either obstruction, even two arbitrary divisors of `6*m` cannot
+have opposite residues. No disjointness assumption is required. -/
+theorem modulator23_obstruction_no_pair {m u t : ℕ} (h : Modulator23Obstruction m)
+    (hu : u ∣ 6 * m) (ht : t ∣ 6 * m) : ¬ 23 ∣ u + t := by
+  have hsq6 (i : ℕ) (hi : i ∣ 6) : SquareResidue23 (i : ZMod 23) := by
+    have := Nat.le_of_dvd (by decide : 0 < 6) hi
+    interval_cases i <;> first | decide | (norm_num at hi)
+  intro hsum
+  have hz := (ZMod.natCast_zmod_eq_zero_iff_dvd (u + t) 23).mpr hsum
+  rw [Nat.cast_add] at hz
+  rcases h with h | ⟨a, b, hprod, _, _, ha, hb⟩
+  · have hS {d : ℕ} (hd : d ∣ 6 * m) : SquareResidue23 (d : ZMod 23) := by
+      obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+      rw [Nat.cast_mul]
+      exact square23_mul (hsq6 i hi) (h j hj)
+    exact square23_no_opposite u t (hS hu) (hS ht) hz
+  · have hB {d : ℕ} (hd : d ∣ 6 * m) : Bad23DivisorResidue (d : ZMod 23) := by
+      rw [hprod] at hd
+      obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+      obtain ⟨k, l, hk, hl, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hj
+      have hi7 : i < 7 := (Nat.le_of_dvd (by decide : 0 < 6) hi).trans_lt (by decide)
+      refine ⟨⟨i, hi7⟩, hi, ?_⟩
+      rcases ha k hk with hK | hK <;> rcases hb l hl with hL | hL
+      · exact ⟨false, false, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+      · exact ⟨false, true, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+      · exact ⟨true, false, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+      · exact ⟨true, true, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+    exact bad23DivisorResidue_no_opposite u t (hB hu) (hB ht) hz
+
+private theorem modulator23_pair_of_base {p m : ℕ} (hm : 24 * m = 23 * p + 1)
+    (hBase : BaseSignedFactors23 p) : ∃ u t : ℕ, u * t ∣ 6 * m ∧ 23 ∣ u + t := by
+  apply Classical.byContradiction
+  intro hn
+  obtain ⟨q, z, _, hqz, h⟩ := hBase
+  suffices False by contradiction
+  · have hpair {qs : List (ℕ × ZMod 11)}
+        (hqs : ∀ w ∈ qs, 0 < w.1 ∧ (w.1 : ZMod 23) = pow23 w.2)
+        (hz : z ∈ signedSums23 qs)
+        (hd : 4 * q * (qs.map Prod.fst).prod ∣ 23 * p + 1) : False := by
+      obtain ⟨u, t, d, _, _, hprod, he⟩ := signedSums23_rep qs z hqs hz
+      apply hn
+      refine ⟨u, q * t, ?_, (ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mp ?_⟩
+      · apply Nat.dvd_of_mul_dvd_mul_left (by decide : 0 < 4)
+        have hd' : 4 * q * (qs.map Prod.fst).prod ∣ 4 * (6 * m) := by
+          rwa [show 4 * (6 * m) = 24 * m by ring, hm]
+        exact (show 4 * (u * (q * t)) ∣ 4 * q * (qs.map Prod.fst).prod from
+          ⟨d, by rw [← hprod]; ring⟩).trans hd'
+      · rw [Nat.cast_add, Nat.cast_mul, he, hqz]
+        unfold pow23
+        ring
+    rcases h with ⟨h5, h6, hd⟩ | ⟨b, w, hb, hw, hbw, hd⟩
+    · apply hpair (qs := [(2, 1), (3, 8)]) (hz := signedSums23_two_three z h5 h6)
+      · intro c hc
+        simp at hc
+        rcases hc with rfl | rfl <;> decide
+      · change 4 * q * 6 ∣ 23 * p + 1
+        rwa [show 4 * q * 6 = 24 * q by ring]
+    · apply hpair (qs := [(b, w), (2, 1), (3, 8)]) (hz := signedSums23_extend_two_three w hw z)
+      · intro c hc
+        simp at hc
+        rcases hc with rfl | rfl | rfl
+        · exact ⟨hb, hbw⟩
+        · decide
+        · decide
+      · change 4 * q * (b * (2 * (3 * 1))) ∣ 23 * p + 1
+        rwa [show 4 * q * (b * (2 * (3 * 1))) = 24 * q * b by ring]
+
+/-- Classify exactly when the modulator-23 factor-pair route fails. -/
+theorem modulator23_no_pair_iff_obstruction {p m : ℕ} (hm : 24 * m = 23 * p + 1) :
+    (¬ ∃ u t : ℕ, u * t ∣ 6 * m ∧ 23 ∣ u + t) ↔ Modulator23Obstruction m := by
+  constructor
+  · intro hn
+    exact modulator23_obstruction_of_no_base hm (fun h => hn (modulator23_pair_of_base hm h))
+  · intro h
+    rintro ⟨u, t, hd, hs⟩
+    exact modulator23_obstruction_no_pair h
+      ((Nat.dvd_mul_right u t).trans hd) ((Nat.dvd_mul_left t u).trans hd) hs
+
+private def pow11 (z : ZMod 5) : ZMod 11 := 3 ^ z.val
+
+/-- A nonsquare factor matches the forced factor 3, either on its own or
+with one more square factor of the remaining quotient. -/
+def BaseSignedFactors11 (m : ℕ) : Prop :=
+  ∃ q : ℕ, ∃ z : ZMod 5, 0 < q ∧ (q : ZMod 11) = -pow11 z ∧
+    ((z ≠ 2 ∧ z ≠ 3 ∧ q ∣ m) ∨
+      ∃ b : ℕ, ∃ w : ZMod 5, 0 < b ∧ w ≠ 0 ∧ (b : ZMod 11) = pow11 w ∧ q*b ∣ m)
+
+private theorem signedSums11_one : ∀ z : ZMod 5, z ≠ 2 → z ≠ 3 →
+    z ∈ signedExponentSums [(3, 1)] := by decide
+
+private theorem signedSums11_two : ∀ w : ZMod 5, w ≠ 0 → ∀ z : ZMod 5,
+    z ∈ signedExponentSums [(3, 1), (1, w)] := by decide
+
+private theorem modulator11_pair_of_base {p m : ℕ} (hm : 12*m = 11*p+1)
+    (h : BaseSignedFactors11 m) : ∃ a u t v : ℕ, 0 < a ∧ 0 < u ∧ 0 < t ∧ 0 < v ∧
+      4*a*u*t = 11*p+1 ∧ 11*v = u+t := by
+  obtain ⟨q, z, hq, hqz, h | h⟩ := h
+  · obtain ⟨h2, h3, hqD⟩ := h
+    obtain ⟨a, u, v, t, ha, hu, hv, ht, hA, hS⟩ :=
+      weighted_pair_of_signedExponentSums (s := 11) (p := p) (q := 5) (f := q)
+        (3 : ZMod 11) (by decide) (fs := [(3, 1)]) hq hqz
+        (by intro c hc; obtain rfl := List.mem_singleton.mp hc; decide)
+        (signedSums11_one z h2 h3) (by
+          rw [← hm]; change 4*q*(3*1) ∣ 12*m
+          rw [show 4*q*(3*1) = 12*q by ring]
+          exact Nat.mul_dvd_mul_left 12 hqD)
+    exact ⟨a, u, t, v, ha, hu, ht, hv, by simpa only [mul_comm p 11] using hA, hS⟩
+  · obtain ⟨b, w, hb, hw, hbw, hqbD⟩ := h
+    have hz : z ∈ signedExponentSums [(3, 1), (b, w)] := by
+      simpa only [signedExponentSums] using signedSums11_two w hw z
+    obtain ⟨a, u, v, t, ha, hu, hv, ht, hA, hS⟩ :=
+      weighted_pair_of_signedExponentSums (s := 11) (p := p) (q := 5) (f := q)
+        (3 : ZMod 11) (by decide) (fs := [(3, 1), (b, w)]) hq hqz
+        (by
+          intro c hc
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+          rcases hc with rfl | rfl
+          · decide
+          · exact ⟨hb, hbw⟩) hz (by
+          rw [← hm]; change 4*q*(3*(b*1)) ∣ 12*m
+          rw [show 4*q*(3*(b*1)) = 12*(q*b) by ring]
+          exact Nat.mul_dvd_mul_left 12 hqbD)
+    exact ⟨a, u, t, v, ha, hu, ht, hv, by simpa only [mul_comm p 11] using hA, hS⟩
+
+theorem ES_of_baseSignedFactors11 {p m : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hm : 12*m = 11*p+1) (h : BaseSignedFactors11 m) : ES p := by
+  obtain ⟨a, u, t, v, _, hu, ht, _, hA, hS⟩ := modulator11_pair_of_base hm h
+  exact ES_of_signedFactorModulatorWitness hp hp4
+    (signedFactorModulatorWitness_of_weighted_pair (a := a) (by decide : 0 < 11) hu ht
+      (by simpa only [mul_comm 11 p] using hA) hS)
+
+/-- The five nonzero square residues, represented by their powers of 3. -/
+def SquareResidue11 (x : ZMod 11) : Prop :=
+  ∃ z : ZMod 5, x = 3 ^ z.val
+
+private instance squareResidue11Decidable (x : ZMod 11) : Decidable (SquareResidue11 x) :=
+  inferInstanceAs (Decidable (∃ z : ZMod 5, x = 3 ^ z.val))
+
+/-- The two possible obstructions at modulator 11, after removing the forced factor `3`. -/
+def Modulator11Obstruction (m : ℕ) : Prop :=
+  (∀ d : ℕ, d ∣ m → SquareResidue11 (d : ZMod 11)) ∨
+    ∃ a b : ℕ, m = a * b ∧ (a : ZMod 11) = 2 ∧ (b : ZMod 11) = 6 ∧
+      (∀ d : ℕ, d ∣ a → (d : ZMod 11) = 1 ∨ (d : ZMod 11) = 2) ∧
+      (∀ d : ℕ, d ∣ b → (d : ZMod 11) = 1 ∨ (d : ZMod 11) = 6)
+
+private theorem outside_squares11 :
+    ∀ x : ZMod 11, x ≠ 0 → ¬ SquareResidue11 x → ∃ z : ZMod 5, x = -pow11 z := by decide
+
+private theorem missing_square11_exponents :
+    ∀ z : ZMod 5, z = 2 ∨ z = 3 → -pow11 z = 2 ∨ -pow11 z = 6 := by decide
+
+private theorem opposite_bad_residue11 :
+    ∀ x y : ZMod 11, (x = 2 ∨ x = 6) → x * y = 1 →
+      (x = 2 ∧ y = 6) ∨ (x = 6 ∧ y = 2) := by decide
+
+private theorem bad_residue11_nonsquare :
+    ∀ x : ZMod 11, (x = 2 ∨ x = 6) → ¬ SquareResidue11 x := by decide
+
+private theorem residue11_not_one_within_bad :
+    ∀ x y : ZMod 11, (x = 2 ∨ x = 6) → (y = 2 ∨ y = 6) →
+      x ≠ y → ∀ z : ZMod 11, x * z = y → SquareResidue11 z ∧ z ≠ 1 := by decide
+
+theorem modulator11_obstruction_of_no_base {p m : ℕ} (hm : 12 * m = 11 * p + 1)
+    (hno : ¬ BaseSignedFactors11 m) : Modulator11Obstruction m := by
+  have hM : (m : ZMod 11) = 1 := by
+    have he := congrArg (fun n : ℕ => (n : ZMod 11)) hm
+    push_cast at he
+    change (12 : ZMod 11) * (m : ZMod 11) = 11 * (p : ZMod 11) + 1 at he
+    simpa only [show (12 : ZMod 11) = 1 by decide, show (11 : ZMod 11) = 0 by decide,
+      one_mul, zero_mul, zero_add] using he
+  have hm0 : 0 < m := by omega
+  have hneg {d : ℕ} (hd : d ∣ m) (hn : ¬ SquareResidue11 (d : ZMod 11)) :
+      (d : ZMod 11) = 2 ∨ (d : ZMod 11) = 6 := by
+    have hd0 : (d : ZMod 11) ≠ 0 := by
+      intro hz
+      have h11 := ((ZMod.natCast_zmod_eq_zero_iff_dvd d 11).mp hz).trans hd
+      have hz' := (ZMod.natCast_zmod_eq_zero_iff_dvd m 11).mpr h11
+      rw [hM] at hz'
+      exact (by decide : (1 : ZMod 11) ≠ 0) hz'
+    obtain ⟨z, hz⟩ := outside_squares11 d hd0 hn
+    have hzbad : z = 2 ∨ z = 3 := by
+      apply Classical.byContradiction
+      intro hb
+      exact hno ⟨d, z, Nat.pos_of_dvd_of_pos hd hm0, hz, Or.inl
+        ⟨fun h => hb (Or.inl h), fun h => hb (Or.inr h),
+          hd⟩⟩
+    rw [hz]
+    exact missing_square11_exponents z hzbad
+  have hone {q d : ℕ} (hd : q * d ∣ m) (hn : ¬ SquareResidue11 (q : ZMod 11))
+      (hs : SquareResidue11 (d : ZMod 11)) : (d : ZMod 11) = 1 := by
+    obtain ⟨w, hw⟩ := hs
+    apply Classical.byContradiction
+    intro hne
+    have hw0 : w ≠ 0 := fun h => hne (hw.trans (by rw [h]; decide))
+    have hqD := (Nat.dvd_mul_right q d).trans hd
+    have hdD := (Nat.dvd_mul_left d q).trans hd
+    obtain ⟨z, hz⟩ := outside_squares11 q (by
+      rcases hneg hqD hn with e | e <;> rw [e] <;> decide) hn
+    exact hno ⟨q, z, Nat.pos_of_dvd_of_pos hqD hm0, hz, Or.inr
+      ⟨d, w, Nat.pos_of_dvd_of_pos hdD hm0, hw0, hw, hd⟩⟩
+  by_cases hS : ∀ d : ℕ, d ∣ m → SquareResidue11 (d : ZMod 11)
+  · exact Or.inl hS
+  push_neg at hS
+  obtain ⟨a, ha, haN⟩ := hS
+  obtain ⟨b, hab⟩ := ha
+  have hM' : (a : ZMod 11) * (b : ZMod 11) = 1 := by
+    rw [← Nat.cast_mul, ← hab, hM]
+  have hAB := opposite_bad_residue11 a b (hneg ⟨b, hab⟩ haN) hM'
+  have hshape {u v : ℕ} (hprod : m = u * v)
+      (hu : (u : ZMod 11) = 2 ∨ (u : ZMod 11) = 6)
+      (hv : (v : ZMod 11) = 2 ∨ (v : ZMod 11) = 6) :
+      ∀ d : ℕ, d ∣ u → (d : ZMod 11) = 1 ∨ (d : ZMod 11) = (u : ZMod 11) := by
+    intro d hd
+    have haux {k : ℕ} (hk : k ∣ u) (hs : SquareResidue11 (k : ZMod 11)) :
+        (k : ZMod 11) = 1 := by
+      apply hone (q := v) _ (bad_residue11_nonsquare _ hv) hs
+      rw [hprod, mul_comm u v]
+      exact Nat.mul_dvd_mul_left _ hk
+    by_cases hDS : SquareResidue11 (d : ZMod 11)
+    · exact Or.inl (haux hd hDS)
+    right
+    apply Classical.byContradiction
+    intro h
+    obtain ⟨k, hk⟩ := hd
+    have hkm : (d : ZMod 11) * (k : ZMod 11) = (u : ZMod 11) := by
+      rw [← Nat.cast_mul, ← hk]
+    have hdM : d ∣ m := (show d ∣ u from ⟨k, hk⟩).trans
+      (hprod.symm ▸ Nat.dvd_mul_right u v)
+    obtain ⟨hs, hn⟩ := residue11_not_one_within_bad d u (hneg hdM hDS) hu h k hkm
+    exact hn (haux ⟨d, hk.trans (mul_comm d k)⟩ hs)
+  apply Or.inr
+  rcases hAB with ⟨ha5, hb14⟩ | ⟨ha14, hb5⟩
+  · exact ⟨a, b, hab, ha5, hb14,
+      fun d hd => by simpa [ha5] using hshape hab (Or.inl ha5) (Or.inr hb14) d hd,
+      fun d hd => by simpa [hb14] using hshape (hab.trans (mul_comm a b)) (Or.inr hb14) (Or.inl ha5) d hd⟩
+  · exact ⟨b, a, hab.trans (mul_comm a b), hb5, ha14,
+      fun d hd => by simpa [hb5] using hshape (hab.trans (mul_comm a b)) (Or.inl hb5) (Or.inr ha14) d hd,
+      fun d hd => by simpa [ha14] using hshape hab (Or.inr ha14) (Or.inl hb5) d hd⟩
+
+private theorem pow11_add : ∀ x y, pow11 (x + y) = pow11 x * pow11 y := by decide
+
+private theorem square11_mul {x y : ZMod 11}
+    (hx : SquareResidue11 x) (hy : SquareResidue11 y) : SquareResidue11 (x * y) := by
+  obtain ⟨a, rfl⟩ := hx
+  obtain ⟨b, rfl⟩ := hy
+  exact ⟨a + b, (pow11_add a b).symm⟩
+
+private theorem square11_no_opposite :
+    ∀ x y : ZMod 11, SquareResidue11 x → SquareResidue11 y → x + y ≠ 0 := by decide
+
+private def Bad11DivisorResidue (x : ZMod 11) : Prop :=
+  ∃ i : Fin 4, i.val ∣ 3 ∧ ∃ a b : Bool,
+    x = (i.val : ZMod 11) * (if a then 2 else 1) * (if b then 6 else 1)
+
+private instance (x : ZMod 11) : Decidable (Bad11DivisorResidue x) :=
+  inferInstanceAs (Decidable (∃ i : Fin 4, i.val ∣ 3 ∧ ∃ a b : Bool,
+    x = (i.val : ZMod 11) * (if a then 2 else 1) * (if b then 6 else 1)))
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem bad11DivisorResidue_no_opposite :
+    ∀ x y : ZMod 11, Bad11DivisorResidue x → Bad11DivisorResidue y → x + y ≠ 0 := by decide
+
+/-- In either obstruction, even two arbitrary divisors of `3*m` cannot
+have opposite residues. No disjointness assumption is required. -/
+theorem modulator11_obstruction_no_pair {m u t : ℕ} (h : Modulator11Obstruction m)
+    (hu : u ∣ 3 * m) (ht : t ∣ 3 * m) : ¬ 11 ∣ u + t := by
+  have hsq6 (i : ℕ) (hi : i ∣ 3) : SquareResidue11 (i : ZMod 11) := by
+    have := Nat.le_of_dvd (by decide : 0 < 3) hi
+    interval_cases i <;> first | decide | (norm_num at hi)
+  intro hsum
+  have hz := (ZMod.natCast_zmod_eq_zero_iff_dvd (u + t) 11).mpr hsum
+  rw [Nat.cast_add] at hz
+  rcases h with h | ⟨a, b, hprod, _, _, ha, hb⟩
+  · have hS {d : ℕ} (hd : d ∣ 3 * m) : SquareResidue11 (d : ZMod 11) := by
+      obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+      rw [Nat.cast_mul]
+      exact square11_mul (hsq6 i hi) (h j hj)
+    exact square11_no_opposite u t (hS hu) (hS ht) hz
+  · have hB {d : ℕ} (hd : d ∣ 3 * m) : Bad11DivisorResidue (d : ZMod 11) := by
+      rw [hprod] at hd
+      obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+      obtain ⟨k, l, hk, hl, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hj
+      have hi7 : i < 4 := (Nat.le_of_dvd (by decide : 0 < 3) hi).trans_lt (by decide)
+      refine ⟨⟨i, hi7⟩, hi, ?_⟩
+      rcases ha k hk with hK | hK <;> rcases hb l hl with hL | hL
+      · exact ⟨false, false, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+      · exact ⟨false, true, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+      · exact ⟨true, false, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+      · exact ⟨true, true, by simp [Nat.cast_mul, hK, hL, mul_assoc]⟩
+    exact bad11DivisorResidue_no_opposite u t (hB hu) (hB ht) hz
+
+/-- A full divisor search at 11 fails exactly in the two stated configurations. -/
+theorem modulator11_no_pair_iff_obstruction {p m : ℕ} (hm : 12*m = 11*p+1) :
+    (¬ ∃ u t : ℕ, u*t ∣ 3*m ∧ 11 ∣ u+t) ↔ Modulator11Obstruction m := by
+  constructor
+  · intro hn
+    apply modulator11_obstruction_of_no_base hm
+    intro h
+    obtain ⟨a, u, t, v, _, _, _, _, hA, hS⟩ := modulator11_pair_of_base hm h
+    exact hn ⟨u, t, ⟨a, by apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 4); nlinarith only [hA, hm]⟩,
+      ⟨v, hS.symm⟩⟩
+  · intro h
+    rintro ⟨u, t, hd, hs⟩
+    exact modulator11_obstruction_no_pair h
+      ((Nat.dvd_mul_right u t).trans hd) ((Nat.dvd_mul_left t u).trans hd) hs
+
+private theorem square_root23_sign :
+    ∀ x : ZMod 23, x * x = 1 → x = 1 ∨ x = -1 := by decide
+
+private theorem bad23_square_and_inverse :
+    ∀ x y : ZMod 23, (x = 5 ∨ x = 14) → x * y = 1 →
+      (∃ w : ZMod 11, w ≠ 0 ∧ x * x = pow23 w) ∧ y ≠ 0 ∧ ¬ SquareResidue23 y := by
+  decide
+
+/-- One nonsquare divisor of the square root suffices: the extra copy
+of that divisor inside the square supplies the missing square factor. -/
+theorem baseSignedFactors23_of_square_root_nonresidue {p b q : ℕ}
+    (hm : 24 * (b * b) = 23 * p + 1) (hq : q ∣ b)
+    (hqn : ¬ SquareResidue23 (q : ZMod 23)) : BaseSignedFactors23 p := by
+  have hbb : (b : ZMod 23) * (b : ZMod 23) = 1 := by
+    have he := congrArg (fun n : ℕ => (n : ZMod 23)) hm
+    push_cast at he
+    change (24 : ZMod 23) * ((b : ZMod 23) * (b : ZMod 23)) = 23 * (p : ZMod 23) + 1 at he
+    simpa only [show (24 : ZMod 23) = 1 by decide, show (23 : ZMod 23) = 0 by decide,
+      one_mul, zero_mul, zero_add] using he
+  have hb : 0 < b := by
+    apply Nat.pos_of_ne_zero
+    intro h
+    simp [h] at hm
+  have hq0 : 0 < q := Nat.pos_of_dvd_of_pos hq hb
+  obtain ⟨c, hc⟩ := hq
+  have hc0 : 0 < c := Nat.pos_of_dvd_of_pos ⟨q, hc.trans (mul_comm q c)⟩ hb
+  have hqc : (q : ZMod 23) * (c : ZMod 23) = (b : ZMod 23) := by rw [← Nat.cast_mul, ← hc]
+  have hqz : (q : ZMod 23) ≠ 0 := by
+    intro h
+    rw [h, zero_mul] at hqc
+    rw [← hqc, zero_mul] at hbb
+    exact (by decide : (0 : ZMod 23) ≠ 1) hbb
+  rcases square_root23_sign b hbb with hb1 | hbN
+  · obtain ⟨z, hz⟩ := outside_squares23 q hqz hqn
+    by_cases hbad : z = 5 ∨ z = 6
+    · have hbq : (q : ZMod 23) = 5 ∨ (q : ZMod 23) = 14 :=
+        by rw [hz]; exact missing_square23_exponents z hbad
+      obtain ⟨⟨w, hw0, hw⟩, hcz, hcn⟩ := bad23_square_and_inverse q c hbq (hqc.trans hb1)
+      obtain ⟨j, hj⟩ := outside_squares23 c hcz hcn
+      refine ⟨c, j, hc0, hj, Or.inr ⟨q * q, w, Nat.mul_pos hq0 hq0, hw0, ?_, ?_⟩⟩
+      · rw [Nat.cast_mul]; exact hw
+      · exact ⟨c, by rw [← hm, hc]; ring⟩
+    · exact ⟨q, z, hq0, hz, Or.inl ⟨fun h => hbad (Or.inl h), fun h => hbad (Or.inr h),
+        ⟨b * c, by rw [← hm, hc]; ring⟩⟩⟩
+  · refine ⟨b, 0, hb, ?_, Or.inl ⟨by decide, by decide, ⟨b, ?_⟩⟩⟩
+    · exact hbN.trans (by decide)
+    · rw [← hm]; ring
+
+/-- A square quotient cannot realize the mixed `5,14` obstruction. -/
+theorem modulator23_square_no_pair_iff {p b : ℕ} (hm : 24 * (b * b) = 23 * p + 1) :
+    (¬ ∃ u t : ℕ, u * t ∣ 6 * (b * b) ∧ 23 ∣ u + t) ↔
+      ∀ q : ℕ, q ∣ b → SquareResidue23 (q : ZMod 23) := by
+  constructor
+  · intro hno q hd
+    apply Classical.byContradiction
+    intro hn
+    exact hno (modulator23_pair_of_base hm (baseSignedFactors23_of_square_root_nonresidue hm hd hn))
+  · intro h
+    rw [modulator23_no_pair_iff_obstruction hm]
+    apply Or.inl
+    intro d hd
+    obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+    rw [Nat.cast_mul]
+    exact square23_mul (h i hi) (h j hj)
+
+/-- A Pell solution transfers a weighted square to a difference of
+squares at the new modulator `s*k^2`. -/
+theorem pell_modulator_factorization {p s D b k l : ℕ}
+    (hm : 4 * D * b ^ 2 = s * p + 1) (hk : k ^ 2 = 4 * D * l ^ 2 + 1)
+    (hl : l ≤ k * b) :
+    p * (s * k ^ 2) + 1 = 4 * D * ((k * b - l) * (k * b + l)) := by
+  have he : (k * b - l) * (k * b + l) + l ^ 2 = (k * b) ^ 2 := by
+    let d := k * b - l
+    have hs : d + l = k * b := Nat.sub_add_cancel hl
+    change d * (k * b + l) + l ^ 2 = (k * b) ^ 2
+    rw [← hs]
+    ring
+  have hprod : 4 * D * (k * b) ^ 2 = (s * p + 1) * k ^ 2 := by
+    calc
+      _ = (4 * D * b ^ 2) * k ^ 2 := by ring
+      _ = _ := by rw [hm]
+  have he' : 4 * D * ((k * b - l) * (k * b + l)) + 4 * D * l ^ 2 =
+      p * (s * k ^ 2) + (4 * D * l ^ 2 + 1) := by
+    calc
+      _ = 4 * D * ((k * b - l) * (k * b + l) + l ^ 2) := by ring
+      _ = _ := by rw [he, hprod]; nlinarith only [hk]
+  omega
+
+theorem pell_modulator23_factorization {p b k l : ℕ}
+    (hm : 24 * b ^ 2 = 23 * p + 1) (hk : k ^ 2 = 24 * l ^ 2 + 1)
+    (hl : l ≤ k * b) :
+    p * (23 * k ^ 2) + 1 = 24 * ((k * b - l) * (k * b + l)) :=
+  pell_modulator_factorization (D := 6) hm hk hl
+
+theorem ES_of_pell_modulator_factors {p s D b k l u t : ℕ}
+    (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hm : 4 * D * b ^ 2 = s * p + 1) (hk : k ^ 2 = 4 * D * l ^ 2 + 1) (hl : l ≤ k * b)
+    (hu : 0 < u) (ht : 0 < t)
+    (hD : u * t ∣ D * ((k * b - l) * (k * b + l))) (hS : s * k ^ 2 ∣ u + t) :
+    ES p := by
+  obtain ⟨a, ha⟩ := hD
+  obtain ⟨v, hv⟩ := hS
+  have he : 4 * a * u * t = p * (s * k ^ 2) + 1 := by
+    rw [pell_modulator_factorization hm hk hl]
+    calc
+      _ = 4 * ((u * t) * a) := by ring
+      _ = 4 * (D * ((k * b - l) * (k * b + l))) := by rw [← ha]
+      _ = _ := by ring
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at he)
+  have hv0 : 0 < v := Nat.pos_of_ne_zero (fun e => by simp [e, hu.ne'] at hv)
+  refine (ES_iff_factor_template hp hp4).mpr ⟨a, u, v, t, ha0, hu, hv0, ht, Or.inr ?_⟩
+  rw [he, Nat.add_sub_cancel]
+  calc
+    p * (s * k ^ 2) * v = p * (s * k ^ 2 * v) := by ring
+    _ = p * (t + u) := by rw [← hv, add_comm u t]
+
+theorem ES_of_pell_modulator23_factors {p b k l u t : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (hm : 24 * b ^ 2 = 23 * p + 1) (hk : k ^ 2 = 24 * l ^ 2 + 1) (hl : l ≤ k * b)
+    (hu : 0 < u) (ht : 0 < t)
+    (hD : u * t ∣ 6 * ((k * b - l) * (k * b + l))) (hS : 23 * k ^ 2 ∣ u + t) :
+    ES p :=
+  ES_of_pell_modulator_factors (D := 6) hp hp4 hm hk hl hu ht hD hS
+
+/-- Transfer to a distinct Pell modulator before searching the factor pair. -/
+def PellModulator23Witness (p : ℕ) : Prop :=
+  ∃ b k l u t : ℕ, 24 * b ^ 2 = 23 * p + 1 ∧ k ^ 2 = 24 * l ^ 2 + 1 ∧
+    0 < l ∧ l ≤ k * b ∧ 0 < u ∧ 0 < t ∧
+    u * t ∣ 6 * ((k * b - l) * (k * b + l)) ∧ 23 * k ^ 2 ∣ u + t
+
+theorem ES_of_pellModulator23Witness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : PellModulator23Witness p) : ES p := by
+  obtain ⟨b, k, l, u, t, hm, hk, _, hl, hu, ht, hD, hS⟩ := h
+  exact ES_of_pell_modulator23_factors hp hp4 hm hk hl hu ht hD hS
+
+/-- This transfer does not require the quotient `(23*p+1)/24` to be a square. -/
+def WeightedPellModulator23Witness (p : ℕ) : Prop :=
+  ∃ d b k l u t : ℕ, 24 * d * b ^ 2 = 23 * p + 1 ∧ k ^ 2 = 24 * d * l ^ 2 + 1 ∧
+    0 < l ∧ l ≤ k * b ∧ 0 < u ∧ 0 < t ∧
+    u * t ∣ 6 * d * ((k * b - l) * (k * b + l)) ∧ 23 * k ^ 2 ∣ u + t
+
+theorem pell_modulator23_factor_pair_bound {p d b k l u t : ℕ}
+    (hp4 : p % 4 = 1) (hm : 24 * d * b ^ 2 = 23 * p + 1) (hk : k ^ 2 = 24 * d * l ^ 2 + 1)
+    (hl : l ≤ k * b) (hu : 0 < u) (ht : 0 < t)
+    (hD : u * t ∣ 6 * d * ((k * b - l) * (k * b + l))) (hS : 23 * k ^ 2 ∣ u + t) :
+    69 * k ^ 2 ≤ p ^ 2 + 1 := by
+  have hcoef : 4 * (6 * d) = 24 * d := by ring
+  have hf := pell_modulator_factorization (hcoef.symm ▸ hm) (hcoef.symm ▸ hk) hl
+  have hs : 1 < 23 * k ^ 2 := by omega
+  have h4 : p * (23 * k ^ 2) + 1 = 4 * (6 * d * ((k * b - l) * (k * b + l))) := by
+    rw [hf]
+    ring
+  have hcap := modulator_factor_pair_bound hp4 hs h4 hu ht hD hS
+  omega
+
+theorem weightedPellModulator23Witness_iff_bounded {p : ℕ} (hp4 : p % 4 = 1) :
+    WeightedPellModulator23Witness p ↔
+      ∃ d b k l u t : ℕ, 24 * d * b ^ 2 = 23 * p + 1 ∧ k ^ 2 = 24 * d * l ^ 2 + 1 ∧
+        0 < l ∧ l ≤ k * b ∧ 0 < u ∧ 0 < t ∧ 69 * k ^ 2 ≤ p ^ 2 + 1 ∧
+        u * t ∣ 6 * d * ((k * b - l) * (k * b + l)) ∧ 23 * k ^ 2 ∣ u + t := by
+  constructor
+  · rintro ⟨d, b, k, l, u, t, hm, hk, h0, hl, hu, ht, hD, hS⟩
+    exact ⟨d, b, k, l, u, t, hm, hk, h0, hl, hu, ht,
+      pell_modulator23_factor_pair_bound hp4 hm hk hl hu ht hD hS, hD, hS⟩
+  · rintro ⟨d, b, k, l, u, t, hm, hk, h0, hl, hu, ht, _, hD, hS⟩
+    exact ⟨d, b, k, l, u, t, hm, hk, h0, hl, hu, ht, hD, hS⟩
+
+/-- The Pell search seeded directly by `23*p+1` only needs coordinates
+with `1587*l^2 < p`. -/
+theorem direct_pell_modulator23_search_bound {p k l u t : ℕ}
+    (hp4 : p % 4 = 1) (hk : k ^ 2 = (23 * p + 1) * l ^ 2 + 1) (hl : l ≤ k)
+    (hu : 0 < u) (ht : 0 < t) (hD : 4 * (u * t) ∣ (23 * p + 1) * ((k - l) * (k + l)))
+    (hS : 23 * k ^ 2 ∣ u + t) : 1587 * l ^ 2 < p := by
+  let D := (23 * p + 1) / 4
+  have hD0 : 4 * D = 23 * p + 1 := by dsimp [D]; omega
+  have hF : u * t ∣ D * ((k - l) * (k + l)) := by
+    have hm' : 4 * (D * ((k - l) * (k + l))) = (23 * p + 1) * ((k - l) * (k + l)) := by
+      rw [← mul_assoc, hD0]
+    exact Nat.dvd_of_mul_dvd_mul_left (by decide : 0 < 4) (hm'.symm ▸ hD)
+  have hm : 4 * D * (1 : ℕ) ^ 2 = 23 * p + 1 := by simpa using hD0
+  have hk' : k ^ 2 = 4 * D * l ^ 2 + 1 := by rw [hD0]; exact hk
+  have hfac := pell_modulator_factorization hm hk' (by simpa using hl : l ≤ k * 1)
+  have hs : 1 < 23 * k ^ 2 := by omega
+  have h4 : p * (23 * k ^ 2) + 1 = 4 * (D * ((k - l) * (k + l))) := by
+    simpa only [mul_one, mul_assoc] using hfac
+  have hcap := modulator_factor_pair_bound hp4 hs h4 hu ht hF hS
+  have heq : 69 * k ^ 2 = p * (1587 * l ^ 2) + 69 * l ^ 2 + 69 := by rw [hk]; ring
+  by_contra hn
+  have hle := Nat.mul_le_mul_left p (Nat.le_of_not_gt hn)
+  rw [← pow_two] at hle
+  omega
+
+/-- Absorbing square factors of the coefficient into both coordinates
+preserves the modulus and the entire factor-pair test. -/
+theorem weightedPellModulator23Witness_iff_squarefree_coefficient {p : ℕ} :
+    WeightedPellModulator23Witness p ↔
+      ∃ d b k l u t : ℕ, Squarefree d ∧ 24 * d * b ^ 2 = 23 * p + 1 ∧
+        k ^ 2 = 24 * d * l ^ 2 + 1 ∧
+        0 < l ∧ l ≤ k * b ∧ 0 < u ∧ 0 < t ∧
+        u * t ∣ 6 * d * ((k * b - l) * (k * b + l)) ∧ 23 * k ^ 2 ∣ u + t := by
+  constructor
+  · rintro ⟨d, b, k, l, u, t, hm, hk, hl0, hl, hu, ht, hd, hs⟩
+    have hd0 : 0 < d := Nat.pos_of_ne_zero (fun h => by simp [h] at hm)
+    obtain ⟨e, c, _, hc, he, hsf⟩ := Nat.sq_mul_squarefree_of_pos hd0
+    refine ⟨e, c * b, k, c * l, u, t, hsf, ?_, ?_, Nat.mul_pos hc hl0, ?_, hu, ht, ?_, hs⟩
+    · rw [← hm, ← he]
+      ring
+    · rw [hk, ← he]
+      ring
+    · calc
+        _ ≤ c * (k * b) := Nat.mul_le_mul_left c hl
+        _ = _ := by ring
+    · have hminus : k * (c * b) - c * l = c * (k * b - l) := by
+        rw [show k * (c * b) = c * (k * b) by ring, Nat.mul_sub]
+      have hplus : k * (c * b) + c * l = c * (k * b + l) := by ring
+      rw [hminus, hplus, show 6 * e * ((c * (k * b - l)) * (c * (k * b + l))) =
+        6 * d * ((k * b - l) * (k * b + l)) by rw [← he]; ring]
+      exact hd
+  · rintro ⟨d, b, k, l, u, t, _, hm, hk, h0, hl, hu, ht, hd, hs⟩
+    exact ⟨d, b, k, l, u, t, hm, hk, h0, hl, hu, ht, hd, hs⟩
+
+theorem ES_of_weightedPellModulator23Witness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : WeightedPellModulator23Witness p) : ES p := by
+  obtain ⟨d, b, k, l, u, t, hm, hk, _, hl, hu, ht, hD, hS⟩ := h
+  have hcoef : 4 * (6 * d) = 24 * d := by ring
+  exact ES_of_pell_modulator_factors hp hp4
+    (hcoef.symm ▸ hm) (hcoef.symm ▸ hk) hl hu ht hD hS
+
+/-- A coefficient admits an adaptive seed exactly when it is a nonzero
+square residue of the input prime. -/
+theorem adaptive_modulator_seed_iff {p D : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1) :
+    (∃ b s : ℕ, 0 < b ∧ b < p ∧ s % 4 = 3 ∧ 4 * D * b ^ 2 = s * p + 1) ↔
+      (D : ZMod p) ≠ 0 ∧ IsSquare (D : ZMod p) := by
+  letI : Fact p.Prime := ⟨hp⟩
+  constructor
+  · rintro ⟨b, s, _, _, _, h⟩
+    have hc := congrArg (fun n : ℕ => (n : ZMod p)) h
+    push_cast at hc
+    rw [ZMod.natCast_self, mul_zero, zero_add] at hc
+    refine ⟨fun hz => by simp [hz] at hc, ⟨2 * (D : ZMod p) * (b : ZMod p), ?_⟩⟩
+    linear_combination -(D : ZMod p) * hc
+  · rintro ⟨hD, x, hx⟩
+    have hD0 : 0 < D := Nat.pos_of_ne_zero (fun h => hD (by simp [h]))
+    have hx0 : x ≠ 0 := by intro h; exact hD (by rw [hx, h, mul_zero])
+    have h2 : (2 : ZMod p) ≠ 0 := by
+      intro h
+      have hd := (ZMod.natCast_zmod_eq_zero_iff_dvd 2 p).mp h
+      have hp' := Nat.le_of_dvd (by decide : 0 < 2) hd
+      have := hp.two_le
+      omega
+    let y := (2 * x)⁻¹
+    have hy : (4 : ZMod p) * (D : ZMod p) * y ^ 2 = 1 := by
+      have he : (4 : ZMod p) * (D : ZMod p) = (2 * x) ^ 2 := by rw [hx]; ring
+      rw [he]
+      dsimp [y]
+      rw [← mul_pow, mul_inv_cancel₀ (mul_ne_zero h2 hx0), one_pow]
+    let b := y.val
+    have hcast : (4 * D * b ^ 2 : ℕ) ≡ 1 [MOD p] := by
+      apply (ZMod.natCast_eq_natCast_iff _ _ _).mp
+      push_cast
+      have hb : (b : ZMod p) = y := ZMod.natCast_zmod_val y
+      rw [hb]
+      exact hy
+    have hb0 : 0 < b := by
+      apply Nat.pos_of_ne_zero
+      intro h
+      rw [h] at hcast
+      change 0 % p = 1 % p at hcast
+      rw [Nat.zero_mod, Nat.mod_eq_of_lt hp.one_lt] at hcast
+      omega
+    have hb1 : 1 ≤ 4 * D * b ^ 2 := Nat.succ_le_of_lt (by positivity)
+    obtain ⟨s, hs⟩ := (Nat.modEq_iff_dvd' hb1).mp hcast.symm
+    have hprod : 4 * D * b ^ 2 = s * p + 1 := by rw [mul_comm s p]; omega
+    have hs4 : s % 4 = 3 := by
+      have he : (s * p + 1) % 4 = 0 := by
+        rw [← hprod, mul_assoc]
+        exact Nat.mod_eq_zero_of_dvd (Nat.dvd_mul_right _ _)
+      rw [Nat.add_mod, Nat.mul_mod s p 4, hp4, mul_one] at he
+      omega
+    exact ⟨b, s, hb0, y.val_lt, hs4, hprod⟩
+
+theorem exists_modulator_seed_eight_square {p : ℕ} (hp : p.Prime) (hp8 : p % 8 = 1) :
+    ∃ b s : ℕ, 0 < b ∧ b < p ∧ s % 8 = 7 ∧ 8 * b ^ 2 = s * p + 1 := by
+  letI : Fact p.Prime := ⟨hp⟩
+  have hD : (2 : ZMod p) ≠ 0 := by
+    intro h
+    have hd := (ZMod.natCast_zmod_eq_zero_iff_dvd 2 p).mp h
+    have hp' := Nat.le_of_dvd (by decide : 0 < 2) hd
+    have := hp.two_le
+    omega
+  obtain ⟨b, s, hb0, hbp, _, hprod⟩ := (adaptive_modulator_seed_iff (D := 2) hp
+    (by omega)).mpr ⟨hD, (ZMod.exists_sq_eq_two_iff (p := p) (by omega)).mpr (Or.inl hp8)⟩
+  change 8 * b ^ 2 = s * p + 1 at hprod
+  have hs8 : s % 8 = 7 := by
+    have he : (s * p + 1) % 8 = 0 := by rw [← hprod]; exact Nat.mod_eq_zero_of_dvd (Nat.dvd_mul_right _ _)
+    rw [Nat.add_mod, Nat.mul_mod s p 8, hp8, mul_one] at he
+    omega
+  exact ⟨b, s, hb0, hbp, hs8, hprod⟩
+
+/-- The first nontrivial Pell step `(3,1)` for the coefficient 8
+produces a new factorization at `9*s`, with the seed `s` read from `p`. -/
+def AdaptivePellEightWitness (p : ℕ) : Prop :=
+  ∃ b s u t : ℕ, 0 < b ∧ b < p ∧ s % 8 = 7 ∧ 8 * b ^ 2 = s * p + 1 ∧
+    0 < u ∧ 0 < t ∧ u * t ∣ 2 * ((3 * b - 1) * (3 * b + 1)) ∧ 9 * s ∣ u + t
+
+theorem ES_of_adaptivePellEightWitness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : AdaptivePellEightWitness p) : ES p := by
+  obtain ⟨b, s, u, t, hb, _, _, hm, hu, ht, hd, hs⟩ := h
+  exact ES_of_pell_modulator_factors (D := 2) (k := 3) (l := 1) hp hp4 hm
+    (by decide) (by omega) hu ht hd (by simpa [mul_comm s 9] using hs)
+
+theorem adaptive_modulator_seed_roots {p D b c s t : ℕ}
+    (hp : p.Prime) (hbp : b < p) (hcp : c < p)
+    (hb : 4 * D * b ^ 2 = s * p + 1) (hc : 4 * D * c ^ 2 = t * p + 1) :
+    b = c ∨ b + c = p := by
+  letI : Fact p.Prime := ⟨hp⟩
+  have hrel {b s : ℕ} (h : 4 * D * b ^ 2 = s * p + 1) :
+      (4 : ZMod p) * (D : ZMod p) * (b : ZMod p) ^ 2 = 1 := by
+    have hh := congrArg (fun n : ℕ => (n : ZMod p)) h
+    push_cast at hh
+    rwa [ZMod.natCast_self, mul_zero, zero_add] at hh
+  have hb' := hrel hb
+  have hc' := hrel hc
+  have hmul : ((b : ZMod p) - c) * ((b : ZMod p) + c) = 0 := by
+    linear_combination (c : ZMod p) ^ 2 * hb' - (b : ZMod p) ^ 2 * hc'
+  rcases mul_eq_zero.mp hmul with he | he
+  · left
+    have hz := (ZMod.natCast_eq_natCast_iff b c p).mp (sub_eq_zero.mp he)
+    change b % p = c % p at hz
+    rwa [Nat.mod_eq_of_lt hbp, Nat.mod_eq_of_lt hcp] at hz
+  · right
+    have hz : ((b + c : ℕ) : ZMod p) = 0 := by exact_mod_cast he
+    have hd := (ZMod.natCast_zmod_eq_zero_iff_dvd (b + c) p).mp hz
+    have hb0 : 0 < b := Nat.pos_of_ne_zero (fun h => by simp [h] at hb')
+    obtain ⟨n, hn⟩ := hd
+    by_cases h : n ≤ 1
+    · interval_cases n <;> simp_all
+    · have hh := Nat.mul_le_mul_left p (show 2 ≤ n by omega)
+      rw [← hn] at hh
+      omega
+
+/-- A movable seed, nontrivial Pell transfer, and a factor-pair match,
+without fixing the coefficient to 2 or the seed modulus to 23. -/
+def AdaptivePellWitness (p : ℕ) : Prop :=
+  ∃ D b s k l u t : ℕ, 0 < b ∧ b < p ∧ s % 4 = 3 ∧ 4 * D * b ^ 2 = s * p + 1 ∧
+    k ^ 2 = 4 * D * l ^ 2 + 1 ∧ 0 < l ∧ l ≤ k * b ∧ 0 < u ∧ 0 < t ∧
+    u * t ∣ D * ((k * b - l) * (k * b + l)) ∧ s * k ^ 2 ∣ u + t
+
+theorem ES_of_adaptivePellWitness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : AdaptivePellWitness p) : ES p := by
+  obtain ⟨D, b, s, k, l, u, t, _, _, _, hm, hk, _, hl, hu, ht, hd, hs⟩ := h
+  exact ES_of_pell_modulator_factors hp hp4 hm hk hl hu ht hd hs
+
+theorem adaptivePellWitness_of_eight {p : ℕ} (h : AdaptivePellEightWitness p) :
+    AdaptivePellWitness p := by
+  obtain ⟨b, s, u, t, hb, hbp, hs8, hm, hu, ht, hd, hs⟩ := h
+  exact ⟨2, b, s, 3, 1, u, t, hb, hbp, by omega, hm, by decide, by decide,
+    by omega, hu, ht, hd, by simpa [mul_comm s 9] using hs⟩
+
+theorem adaptivePellWitness_iff_bounded {p : ℕ} (hp4 : p % 4 = 1) :
+    AdaptivePellWitness p ↔
+      ∃ D b s k l u t : ℕ, 0 < b ∧ b < p ∧ s % 4 = 3 ∧ 4 * D * b ^ 2 = s * p + 1 ∧
+        k ^ 2 = 4 * D * l ^ 2 + 1 ∧ 0 < l ∧ l ≤ k * b ∧ 0 < u ∧ 0 < t ∧
+        3 * (s * k ^ 2) ≤ p ^ 2 + 1 ∧
+        u * t ∣ D * ((k * b - l) * (k * b + l)) ∧ s * k ^ 2 ∣ u + t := by
+  constructor
+  · rintro ⟨D, b, s, k, l, u, t, hb, hbp, hs4, hm, hk, hl0, hl, hu, ht, hd, hs⟩
+    have hsf : 1 < s * k ^ 2 := by
+      have hbound := Nat.mul_le_mul_left s (show 1 ≤ k ^ 2 by omega)
+      rw [mul_one] at hbound
+      omega
+    have hf := pell_modulator_factorization hm hk hl
+    have hbound := modulator_factor_pair_bound hp4 hsf
+      (show p * (s * k ^ 2) + 1 = 4 * (D * ((k * b - l) * (k * b + l))) by
+        rw [hf]; ring) hu ht hd hs
+    exact ⟨D, b, s, k, l, u, t, hb, hbp, hs4, hm, hk, hl0, hl, hu, ht, hbound, hd, hs⟩
+  · rintro ⟨D, b, s, k, l, u, t, hb, hbp, hs4, hm, hk, hl0, hl, hu, ht, _, hd, hs⟩
+    exact ⟨D, b, s, k, l, u, t, hb, hbp, hs4, hm, hk, hl0, hl, hu, ht, hd, hs⟩
+
+/-- Recover the primitive Pell coordinates from the seed and multiplier.
+The divisor search uses the transferred integer directly. -/
+def AdaptivePellGcdCandidate (p s k : ℕ) : Prop :=
+  let A := (s * p + 1) / 4
+  let B := (k ^ 2 - 1) / 4
+  let g := A.gcd B
+  let b := Nat.sqrt (A / g)
+  let l := Nat.sqrt (B / g)
+  s % 4 = 3 ∧ 1 < k ∧ Odd k ∧ 3 * (s * k ^ 2) ≤ p ^ 2 + 1 ∧
+    0 < b ∧ b < p ∧ 0 < l ∧ l ≤ k * b ∧
+    b ^ 2 = A / g ∧ l ^ 2 = B / g ∧
+    ∃ u t : ℕ, 0 < u ∧ 0 < t ∧ u * t ∣ (p * (s * k ^ 2) + 1) / 4 ∧
+      s * k ^ 2 ∣ u + t
+
+theorem adaptivePellWitness_iff_gcdCandidate {p : ℕ} (hp4 : p % 4 = 1) :
+    AdaptivePellWitness p ↔ ∃ s k : ℕ, AdaptivePellGcdCandidate p s k := by
+  constructor
+  · intro hw
+    obtain ⟨D, b, s, k, l, u, t, hb, hbp, hs, hm, hk, hl, hkl, hu, ht, hcap, hprod, hsum⟩ :=
+      (adaptivePellWitness_iff_bounded hp4).mp hw
+    have hD : 0 < D := Nat.pos_of_ne_zero (fun e => by simp [e] at hm)
+    have hk1 : 1 < k := by
+      have hpos : 0 < 4 * D * l ^ 2 := by positivity
+      by_contra hn
+      have hle := Nat.pow_le_pow_left (Nat.le_of_not_gt hn) 2
+      omega
+    have hkodd : Odd k := Nat.odd_iff.mpr (by
+      have he := congrArg (· % 2) hk
+      change k ^ 2 % 2 = (4 * D * l ^ 2 + 1) % 2 at he
+      have hz : (4 * D * l ^ 2) % 2 = 0 :=
+        Nat.mod_eq_zero_of_dvd ⟨2 * D * l ^ 2, by ring⟩
+      rw [pow_two k, Nat.mul_mod k k 2, Nat.add_mod (4 * D * l ^ 2), hz] at he
+      by_contra h
+      have h0 : k % 2 = 0 := by omega
+      rw [h0] at he
+      omega)
+    let c := b.gcd l
+    let x := b / c
+    let y := l / c
+    have hc : 0 < c := Nat.gcd_pos_of_pos_left _ hb
+    have hbx : c * x = b := Nat.mul_div_cancel' (Nat.gcd_dvd_left b l)
+    have hly : c * y = l := Nat.mul_div_cancel' (Nat.gcd_dvd_right b l)
+    have hxy : x.Coprime y := Nat.coprime_div_gcd_div_gcd hc
+    have hx : 0 < x := Nat.pos_of_ne_zero (fun h => by
+      rw [h, mul_zero] at hbx
+      exact hb.ne' hbx.symm)
+    have hy : 0 < y := Nat.pos_of_ne_zero (fun h => by
+      rw [h, mul_zero] at hly
+      exact hl.ne' hly.symm)
+    have hxle : x ≤ b := Nat.div_le_self _ _
+    have hkxy : y ≤ k * x := by
+      apply Nat.le_of_mul_le_mul_left _ hc
+      calc
+        c * y = l := hly
+        _ ≤ k * b := hkl
+        _ = c * (k * x) := by rw [← hbx]; ring
+    let A := (s * p + 1) / 4
+    let B := (k ^ 2 - 1) / 4
+    let g := D * c ^ 2
+    have hg : 0 < g := by dsimp [g]; positivity
+    have hA : A = g * x ^ 2 := by
+      have he : s * p + 1 = 4 * (g * x ^ 2) := by rw [← hm, ← hbx]; dsimp [g]; ring
+      dsimp only [A]
+      rw [he, Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
+    have hB : B = g * y ^ 2 := by
+      have he : k ^ 2 - 1 = 4 * (g * y ^ 2) := by
+        rw [hk, Nat.add_sub_cancel, ← hly]
+        dsimp [g]
+        ring
+      dsimp only [B]
+      rw [he, Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
+    have hG : A.gcd B = g := by
+      rw [hA, hB, Nat.gcd_mul_left, (hxy.pow 2 2).gcd_eq_one, mul_one]
+    have hAX : A / A.gcd B = x ^ 2 := by
+      rw [hG, hA, Nat.mul_div_cancel_left _ hg]
+    have hBY : B / A.gcd B = y ^ 2 := by
+      rw [hG, hB, Nat.mul_div_cancel_left _ hg]
+    have hdiv : u * t ∣ (p * (s * k ^ 2) + 1) / 4 := by
+      rw [pell_modulator_factorization hm hk hkl, mul_assoc, Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
+      exact hprod
+    refine ⟨s, k, ?_⟩
+    change s % 4 = 3 ∧ 1 < k ∧ Odd k ∧ 3 * (s * k ^ 2) ≤ p ^ 2 + 1 ∧
+      0 < Nat.sqrt (A / A.gcd B) ∧ Nat.sqrt (A / A.gcd B) < p ∧
+      0 < Nat.sqrt (B / A.gcd B) ∧ Nat.sqrt (B / A.gcd B) ≤ k * Nat.sqrt (A / A.gcd B) ∧
+      (Nat.sqrt (A / A.gcd B)) ^ 2 = A / A.gcd B ∧
+      (Nat.sqrt (B / A.gcd B)) ^ 2 = B / A.gcd B ∧ _
+    rw [hAX, hBY, Nat.sqrt_eq', Nat.sqrt_eq']
+    exact ⟨hs, hk1, hkodd, hcap, hx, hxle.trans_lt hbp, hy, hkxy, rfl, rfl, u, t, hu, ht, hdiv, hsum⟩
+  · rintro ⟨s, k, hs, hk1, hkodd, hcap, hb, hbp, hl, hkl, hb2, hl2, u, t, hu, ht, hd, hs'⟩
+    let A := (s * p + 1) / 4
+    let B := (k ^ 2 - 1) / 4
+    let g := A.gcd B
+    let b := Nat.sqrt (A / g)
+    let l := Nat.sqrt (B / g)
+    have hA : 4 * A = s * p + 1 := by
+      dsimp [A]
+      have hm : (s * p + 1) % 4 = 0 := by rw [Nat.add_mod, Nat.mul_mod s p 4, hs, hp4]
+      omega
+    have hB : 4 * B = k ^ 2 - 1 := by
+      have hodd : k % 2 = 1 := Nat.odd_iff.mp hkodd
+      have hsquare : k ^ 2 % 4 = 1 := by
+        have hm := Nat.mod_mod_of_dvd k (by decide : 2 ∣ 4)
+        have hlt := Nat.mod_lt k (by decide : 0 < 4)
+        have hx : k % 4 = 1 ∨ k % 4 = 3 := by omega
+        rw [pow_two, Nat.mul_mod k k 4]
+        rcases hx with h | h <;> rw [h]
+      dsimp [B]
+      omega
+    have hm : 4 * g * b ^ 2 = s * p + 1 := by
+      change b ^ 2 = A / g at hb2
+      rw [hb2, mul_assoc, Nat.mul_div_cancel' (Nat.gcd_dvd_left _ _), hA]
+    have hk : k ^ 2 = 4 * g * l ^ 2 + 1 := by
+      change l ^ 2 = B / g at hl2
+      rw [hl2, mul_assoc, Nat.mul_div_cancel' (Nat.gcd_dvd_right _ _), hB]
+      exact (Nat.sub_add_cancel (Nat.succ_le_of_lt
+        (show 0 < k ^ 2 from Nat.pow_pos (by omega)))).symm
+    have hf := pell_modulator_factorization hm hk hkl
+    have hprod : u * t ∣ g * ((k * b - l) * (k * b + l)) := by
+      rw [hf, mul_assoc, Nat.mul_div_cancel_left _ (by decide : 0 < 4)] at hd
+      exact hd
+    exact ⟨g, b, s, k, l, u, t, hb, hbp, hs, hm, hk, hl, hkl, hu, ht, hprod, hs'⟩
+
+/-- A large seed must have a nontrivial square divisor. This rules out a
+class of seeds before testing any transferred factor pairs. -/
+theorem adaptivePellGcdCandidate_small_seed_of_squarefree {p s k : ℕ}
+    (hp4 : p % 4 = 1) (h : AdaptivePellGcdCandidate p s k)
+    (hsf : Squarefree ((s * p + 1) / 4)) : 3 * s ^ 2 < p := by
+  obtain ⟨hs, _, _, hcap, _, _, hl, _, hb2, hl2, _⟩ := h
+  let A := (s * p + 1) / 4
+  let B := (k ^ 2 - 1) / 4
+  let g := A.gcd B
+  let b := Nat.sqrt (A / g)
+  let l := Nat.sqrt (B / g)
+  change b ^ 2 = A / g at hb2
+  change l ^ 2 = B / g at hl2
+  change 0 < l at hl
+  have hA : g * b ^ 2 = A := by rw [hb2, Nat.mul_div_cancel' (Nat.gcd_dvd_left _ _)]
+  have hb1 : b = 1 := Nat.isUnit_iff.mp (hsf b ⟨g, by
+    change A = b * b * g
+    rw [← hA, pow_two]
+    ring⟩)
+  have hg : g = A := by simpa [hb1] using hA
+  have hAB : A * l ^ 2 = B := by
+    rw [← hg, hl2, Nat.mul_div_cancel' (Nat.gcd_dvd_right _ _)]
+  have h4A : 4 * A = s * p + 1 := by
+    dsimp [A]
+    have h0 : (s * p + 1) % 4 = 0 := by rw [Nat.add_mod, Nat.mul_mod s p 4, hp4, hs]
+    omega
+  have hk : (s * p + 1) * l ^ 2 ≤ k ^ 2 - 1 := by
+    calc
+      _ = 4 * (A * l ^ 2) := by rw [← h4A]; ring
+      _ = 4 * B := by rw [hAB]
+      _ ≤ k ^ 2 - 1 := by dsimp [B]; omega
+  have hle : s * p + 1 ≤ (s * p + 1) * l ^ 2 := by
+    have hl2 : (1 : ℕ) ≤ l ^ 2 := Nat.succ_le_of_lt (Nat.pow_pos hl)
+    simpa only [mul_one] using Nat.mul_le_mul_left (s * p + 1) hl2
+  have hsk : s * p + 2 ≤ k ^ 2 := by have := hle.trans hk; omega
+  have hL := Nat.mul_le_mul_left (3 * s) hsk
+  have hR : (3 * s) * (s * p + 2) = p * (3 * s ^ 2) + 6 * s := by ring
+  have hK : (3 * s) * k ^ 2 = 3 * (s * k ^ 2) := by ring
+  rw [hR, hK] at hL
+  apply lt_of_not_ge
+  intro hn
+  have hp' := Nat.mul_le_mul_left p hn
+  rw [← pow_two] at hp'
+  omega
+
+private theorem exists_nat_pell_gt {D : ℕ} (hD : 0 < D) (hn : ¬ IsSquare (D : ℤ))
+    (N : ℕ) : ∃ k l : ℕ, N < k ∧ 0 < l ∧ k ^ 2 = D * l ^ 2 + 1 := by
+  obtain ⟨a, hx, hy⟩ := Pell.Solution₁.exists_pos_of_not_isSquare (by exact_mod_cast hD) hn
+  let k := a.x.toNat
+  let l := a.y.toNat
+  have hkZ : (k : ℤ) = a.x := Int.toNat_of_nonneg (by omega)
+  have hlZ : (l : ℤ) = a.y := Int.toNat_of_nonneg (by omega)
+  have hk : 1 < k := by omega
+  have hl : 0 < l := by omega
+  have heZ : (k : ℤ) ^ 2 = (D : ℤ) * (l : ℤ) ^ 2 + 1 := by
+    rw [hkZ, hlZ, a.prop_x, add_comm]
+  have he : k ^ 2 = D * l ^ 2 + 1 := by exact_mod_cast heZ
+  induction N with
+  | zero => exact ⟨k, l, by omega, hl, he⟩
+  | succ N ih =>
+    obtain ⟨x, y, hxN, hy0, hxy⟩ := ih
+    have hx0 : 0 < x := by omega
+    refine ⟨k * x + D * l * y, k * y + l * x, ?_, by positivity, ?_⟩
+    · have hlt := Nat.mul_lt_mul_of_pos_right hk hx0
+      rw [one_mul] at hlt
+      omega
+    · have hxyZ : (x : ℤ) ^ 2 = (D : ℤ) * (y : ℤ) ^ 2 + 1 := by exact_mod_cast hxy
+      zify
+      linear_combination ((x : ℤ) ^ 2 - (D : ℤ) * (y : ℤ) ^ 2) * heZ + hxyZ
+
+private theorem prime_large_nonsquare_23p_plus_one {p : ℕ}
+    (hp : p.Prime) (h25 : 25 < p) : ¬ IsSquare (23 * (p : ℤ) + 1) := by
+  rintro ⟨z, hz⟩
+  let x := z.natAbs
+  have hz' : ((23 * p + 1 : ℕ) : ℤ) = z * z := by push_cast; exact hz
+  have hx : 23 * p + 1 = x ^ 2 := by
+    simpa only [Int.natAbs_natCast, Int.natAbs_mul, pow_two, x] using congrArg Int.natAbs hz'
+  have hx1 : 1 < x := by
+    by_contra h
+    have hb := Nat.pow_le_pow_left (show x ≤ 1 by omega) 2
+    omega
+  have hprod : (x - 1) * (x + 1) = 23 * p := by
+    have he : x - 1 + 1 = x := Nat.sub_add_cancel (by omega)
+    have hv : (x - 1) * (x + 1) + 1 = x ^ 2 := by
+      generalize x - 1 = y at he ⊢
+      rw [← he]
+      ring
+    omega
+  have hb : x + 1 < p := by
+    by_contra h
+    have hle := Nat.pow_le_pow_left (show p - 1 ≤ x by omega) 2
+    have hpZ : (0 : ℤ) < (p : ℤ) := by omega
+    have hZ : (p : ℤ) - 25 > 0 := by omega
+    zify [show 1 ≤ p by omega] at hle hx
+    nlinarith only [hle, hx, mul_pos hpZ hZ]
+  have hd : p ∣ (x - 1) * (x + 1) := hprod ▸ Nat.dvd_mul_left p 23
+  rcases hp.dvd_mul.mp hd with h | h
+  · have hle := Nat.le_of_dvd (show 0 < x - 1 by omega) h
+    omega
+  · exact (not_le_of_gt hb) (Nat.le_of_dvd (by omega) h)
+
+/-- Every sufficiently large prime in the `1 mod 4` classes has explicitly
+factorable, arbitrarily large Pell modulators. The factor-pair test is separate. -/
+theorem arbitrarily_large_factorable_pell_modulators23 {p : ℕ}
+    (hp : p.Prime) (h25 : 25 < p) (hp4 : p % 4 = 1) (N : ℕ) :
+    ∃ k l : ℕ, N < 23 * k ^ 2 ∧ 0 < l ∧ l < k ∧
+      (23 * k ^ 2) % 4 = 3 ∧
+      p * (23 * k ^ 2) + 1 = (23 * p + 1) * ((k - l) * (k + l)) := by
+  let D := (23 * p + 1) / 4
+  have hD : 4 * D = 23 * p + 1 := by dsimp [D]; omega
+  have hpos : 0 < 23 * p + 1 := by omega
+  have hns : ¬ IsSquare ((23 * p + 1 : ℕ) : ℤ) := by
+    push_cast
+    exact prime_large_nonsquare_23p_plus_one hp h25
+  obtain ⟨k, l, hN, hl, hk⟩ := exists_nat_pell_gt hpos hns N
+  have hlt : l < k := by
+    by_contra hc
+    have he := Nat.pow_le_pow_left (Nat.le_of_not_gt hc) 2
+    have hle := Nat.mul_le_mul_right (l ^ 2) (show 1 ≤ 23 * p + 1 from hpos)
+    rw [one_mul] at hle
+    omega
+  have hk' : k ^ 2 = 4 * D * l ^ 2 + 1 := by rw [hD]; exact hk
+  have hbound : N < 23 * k ^ 2 := by
+    have hx : k ≤ k ^ 2 := by
+      simpa [pow_two] using Nat.mul_le_mul_right k (show 1 ≤ k by omega)
+    omega
+  have hm : 4 * D * (1 : ℕ) ^ 2 = 23 * p + 1 := by simpa using hD
+  have he := pell_modulator_factorization hm hk' (by simpa using hlt.le : l ≤ k * 1)
+  have hk4 : k ^ 2 % 4 = 1 := by
+    rw [hk', show 4 * D * l ^ 2 = 4 * (D * l ^ 2) by ring]
+    omega
+  have hs4 : (23 * k ^ 2) % 4 = 3 := by rw [Nat.mul_mod 23 (k ^ 2) 4, hk4]
+  refine ⟨k, l, hbound, hl, hlt, hs4, ?_⟩
+  simpa only [hD, mul_one] using he
+
+/-- Large Pell parameters cannot match a factor pair by assigning the two
+displayed factors whole, even with arbitrary positive scaling factors
+from the fixed coefficient. The argument already obstructs `k^2`. -/
+theorem pell_whole_blocks_miss_above {D b k l a c : ℕ}
+    (hD : 0 < D) (hb : 0 < b) (ha : 0 < a) (hc : 0 < c)
+    (haD : a ≤ D) (hcD : c ≤ D) (hl : l ≤ k * b)
+    (hk : k ^ 2 = 4 * D * l ^ 2 + 1)
+    (hbig : (4 * D + 1) * D ^ 2 + 2 * D * b < k) :
+    let x := k * b - l
+    let y := k * b + l
+    ∀ n ∈ [a + c, a * x + c, a * y + c, a * (x * y) + c, a * x + c * y],
+      ¬ k ^ 2 ∣ n := by
+  dsimp only
+  let x := k * b - l
+  let y := k * b + l
+  have hD2 : D ≤ D ^ 2 := by
+    rw [pow_two]
+    simpa only [one_mul] using Nat.mul_le_mul_right D (show 1 ≤ D from hD)
+  have hbigD : D < k := by nlinarith only [hbig, hD2, Nat.zero_le (4 * D * (D ^ 2))]
+  have hk0 : 0 < k := by omega
+  letI : NeZero k := ⟨hk0.ne'⟩
+  have hsum : x + l = k * b := Nat.sub_add_cancel hl
+  have hx : (x : ZMod k) = -(l : ZMod k) := by
+    have he := congrArg (fun n : ℕ => (n : ZMod k)) hsum
+    have he' : (x : ZMod k) + (l : ZMod k) = 0 := by
+      simpa only [Nat.cast_add, Nat.cast_mul, ZMod.natCast_self, zero_mul] using he
+    exact eq_neg_of_add_eq_zero_left he'
+  have hy : (y : ZMod k) = (l : ZMod k) := by
+    simp only [y, Nat.cast_add, Nat.cast_mul, ZMod.natCast_self, zero_mul, zero_add]
+  have hn : (4 : ZMod k) * D * (l : ZMod k) ^ 2 = -1 := by
+    have he := congrArg (fun n : ℕ => (n : ZMod k)) hk
+    have he' : (4 : ZMod k) * D * (l : ZMod k) ^ 2 + 1 = 0 := by
+      push_cast at he
+      simpa only [ZMod.natCast_self, zero_pow (by decide : (2 : ℕ) ≠ 0)] using he.symm
+    exact eq_neg_of_add_eq_zero_left he'
+  have hkd (n : ℕ) (hd : k ^ 2 ∣ n) : (n : ZMod k) = 0 :=
+    (ZMod.natCast_zmod_eq_zero_iff_dvd n k).mpr
+      ((show k ∣ k ^ 2 from by rw [pow_two]; exact Nat.dvd_mul_right k k).trans hd)
+  have hsmall {n : ℕ} (h0 : 0 < n) (hle : n ≤ (4 * D + 1) * D ^ 2 + 2 * D * b)
+      (hz : (n : ZMod k) = 0) : False :=
+    (not_le_of_gt (hle.trans_lt hbig))
+      (Nat.le_of_dvd h0 ((ZMod.natCast_zmod_eq_zero_iff_dvd n k).mp hz))
+  have hA : a ^ 2 ≤ D ^ 2 := Nat.pow_le_pow_left haD 2
+  have hC : c ^ 2 ≤ D ^ 2 := Nat.pow_le_pow_left hcD 2
+  have hbound : a ^ 2 + 4 * D * c ^ 2 ≤ (4 * D + 1) * D ^ 2 + 2 * D * b := by
+    nlinarith only [hA, Nat.mul_le_mul_left (4 * D) hC, Nat.zero_le (2 * D * b)]
+  have hsingle (hsq : (c : ZMod k) ^ 2 = (a : ZMod k) ^ 2 * (l : ZMod k) ^ 2) :
+      False := by
+    apply hsmall (n := a ^ 2 + 4 * D * c ^ 2) (by positivity) hbound
+    push_cast
+    calc
+      _ = (a : ZMod k) ^ 2 + (a : ZMod k) ^ 2 * (4 * D * (l : ZMod k) ^ 2) := by
+        rw [hsq]
+        ring
+      _ = 0 := by rw [hn]; ring
+  intro n hn' hd
+  change n ∈ [a + c, a * x + c, a * y + c, a * (x * y) + c, a * x + c * y] at hn'
+  simp at hn'
+  rcases hn' with rfl | rfl | rfl | rfl | rfl
+  · exact hsmall (by positivity) (by
+      nlinarith only [haD, hcD, hD2, Nat.zero_le (4 * D * (D ^ 2)),
+        Nat.mul_le_mul_left (2 * D) (show 1 ≤ b from hb)]) (hkd _ hd)
+  · have he := hkd _ hd
+    push_cast at he
+    rw [hx] at he
+    have hc' : (c : ZMod k) = (a : ZMod k) * l := by
+      linear_combination he
+    exact hsingle (by rw [hc']; ring)
+  · have he := hkd _ hd
+    push_cast at he
+    rw [hy] at he
+    have hc' : (c : ZMod k) = -((a : ZMod k) * l) := by
+      linear_combination he
+    exact hsingle (by rw [hc']; ring)
+  · have he := hkd _ hd
+    push_cast at he
+    rw [hx, hy] at he
+    have hcz : ((a + 4 * D * c : ℕ) : ZMod k) = 0 := by
+      push_cast
+      linear_combination (4 * (D : ZMod k)) * he + (a : ZMod k) * hn
+    exact hsmall (by positivity) (by
+      nlinarith only [haD, hD2, Nat.mul_le_mul_left (4 * D) (hcD.trans hD2),
+        Nat.zero_le (2 * D * b)]) hcz
+  · have he := hkd _ hd
+    push_cast at he
+    rw [hx, hy] at he
+    have hac : (a : ZMod k) = (c : ZMod k) := by
+      linear_combination (4 * (D : ZMod k) * (l : ZMod k)) * he +
+        ((a : ZMod k) - (c : ZMod k)) * hn
+    have hacN := (ZMod.natCast_eq_natCast_iff a c k).mp hac
+    change a % k = c % k at hacN
+    rw [Nat.mod_eq_of_lt (haD.trans_lt hbigD), Nat.mod_eq_of_lt (hcD.trans_lt hbigD)] at hacN
+    have hxy : x + y = 2 * (k * b) := by dsimp only [y]; omega
+    have hs : a * x + c * y = k * (2 * a * b) := by
+      rw [← hacN, ← Nat.mul_add, hxy]
+      ring
+    have hd' : k ∣ 2 * a * b := by
+      rw [hs, pow_two] at hd
+      exact Nat.dvd_of_mul_dvd_mul_left hk0 hd
+    exact hsmall (by positivity) (by
+      nlinarith only [Nat.mul_le_mul_right (2 * b) haD, Nat.zero_le ((4 * D + 1) * D ^ 2)])
+      ((ZMod.natCast_zmod_eq_zero_iff_dvd _ _).mpr hd')
+
+private theorem split_factor_pair_across_product {u t X Y : ℕ}
+    (hu : 0 < u) (h : u * t ∣ X * Y) :
+    ∃ a b c d : ℕ, u = a * b ∧ t = c * d ∧ a * c ∣ X ∧ b * d ∣ Y := by
+  obtain ⟨A, B, hA, hB, hab⟩ := exists_dvd_and_dvd_of_dvd_mul h
+  obtain ⟨a, b, ha, hb, he⟩ := exists_dvd_and_dvd_of_dvd_mul
+    (hab ▸ Nat.dvd_mul_right u t)
+  obtain ⟨c, hc⟩ := ha
+  obtain ⟨d, hd⟩ := hb
+  have htd : t = c * d := by
+    apply Nat.eq_of_mul_eq_mul_left hu
+    calc
+      _ = A * B := hab
+      _ = u * (c * d) := by rw [hc, hd, he]; ring
+  exact ⟨a, b, c, d, he, htd, hc ▸ hA, hd ▸ hB⟩
+
+private theorem allocation_of_prime_block {q a c : ℕ} (hq : q.Prime) (hd : a * c ∣ q) :
+    (a = 1 ∧ c = 1) ∨ (a = q ∧ c = 1) ∨ (a = 1 ∧ c = q) := by
+  rcases hq.eq_one_or_self_of_dvd _ hd with h | h
+  · exact Or.inl ⟨Nat.dvd_one.mp (h ▸ Nat.dvd_mul_right a c),
+      Nat.dvd_one.mp (h ▸ Nat.dvd_mul_left c a)⟩
+  · have ha : a ∣ q := h ▸ Nat.dvd_mul_right a c
+    rcases hq.eq_one_or_self_of_dvd _ ha with h1 | h1
+    · exact Or.inr (Or.inr ⟨h1, by simpa [h1] using h⟩)
+    · exact Or.inr (Or.inl ⟨h1, Nat.eq_of_mul_eq_mul_left hq.pos
+        (by simpa [h1] using (show a * c = q * 1 by simpa using h))⟩)
+
+/-- With both new blocks prime, the whole-block obstruction rules out
+all factor pairs at this Pell modulator, not merely the displayed split. -/
+theorem pell_prime_blocks_no_pair_above {D b k l u t : ℕ}
+    (hD : 0 < D) (hb : 0 < b) (hl : l ≤ k * b)
+    (hk : k ^ 2 = 4 * D * l ^ 2 + 1)
+    (hbig : (4 * D + 1) * D ^ 2 + 2 * D * b < k)
+    (hx : (k * b - l).Prime) (hy : (k * b + l).Prime)
+    (hu : 0 < u) (ht : 0 < t)
+    (hd : u * t ∣ D * ((k * b - l) * (k * b + l))) : ¬ k ^ 2 ∣ u + t := by
+  let x := k * b - l
+  let y := k * b + l
+  change x.Prime at hx
+  change y.Prime at hy
+  change u * t ∣ D * (x * y) at hd
+  obtain ⟨a, U, c, T, huEq, htEq, ha, hUT⟩ := split_factor_pair_across_product hu hd
+  have hU0 : 0 < U := Nat.pos_of_ne_zero (fun h => by simp [h, hu.ne'] at huEq)
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun h => by simp [h, hu.ne'] at huEq)
+  have hc0 : 0 < c := Nat.pos_of_ne_zero (fun h => by simp [h, ht.ne'] at htEq)
+  have haD : a ≤ D := Nat.le_of_dvd hD ((Nat.dvd_mul_right a c).trans ha)
+  have hcD : c ≤ D := Nat.le_of_dvd hD ((Nat.dvd_mul_left c a).trans ha)
+  obtain ⟨v, w, z, j, hU, hT, hvz, hwj⟩ := split_factor_pair_across_product hU0 hUT
+  have hleft := pell_whole_blocks_miss_above hD hb ha0 hc0 haD hcD hl hk hbig
+  have hright := pell_whole_blocks_miss_above hD hb hc0 ha0 hcD haD hl hk hbig
+  change ∀ n ∈ [a + c, a * x + c, a * y + c, a * (x * y) + c, a * x + c * y],
+    ¬ k ^ 2 ∣ n at hleft
+  change ∀ n ∈ [c + a, c * x + a, c * y + a, c * (x * y) + a, c * x + a * y],
+    ¬ k ^ 2 ∣ n at hright
+  intro hs
+  rw [huEq, htEq, hU, hT] at hs
+  rcases allocation_of_prime_block hx hvz with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases allocation_of_prime_block hy hwj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      simp only [one_mul, mul_one] at hs
+  · exact hleft (a + c) (by simp) hs
+  · exact hleft (a * y + c) (by simp) hs
+  · exact hright (c * y + a) (by simp) (by simpa only [add_comm] using hs)
+  · exact hleft (a * x + c) (by simp) hs
+  · exact hleft (a * (x * y) + c) (by simp) hs
+  · exact hleft (a * x + c * y) (by simp) hs
+  · exact hright (c * x + a) (by simp) (by simpa only [add_comm] using hs)
+  · exact hright (c * x + a * y) (by simp) (by simpa only [add_comm] using hs)
+  · exact hright (c * (x * y) + a) (by simp) (by simpa only [add_comm] using hs)
+
+private theorem pell_positive_period {D : ℤ} (a : Pell.Solution₁ D) (M : ℕ) [NeZero M] :
+    ∃ n : ℕ, 0 < n ∧ (((a ^ n).x : ℤ) : ZMod M) = 1 ∧
+      (((a ^ n).y : ℤ) : ZMod M) = 0 := by
+  let f (i : ℕ) : ZMod M × ZMod M := (↑(a ^ i).x, ↑(a ^ i).y)
+  have hper {i j : ℕ} (hij : i < j) (he : f i = f j) :
+      ∃ n : ℕ, 0 < n ∧ (((a ^ n).x : ℤ) : ZMod M) = 1 ∧
+        (((a ^ n).y : ℤ) : ZMod M) = 0 := by
+    have hX : (((a ^ i).x : ℤ) : ZMod M) = ↑(a ^ j).x := congrArg Prod.fst he
+    have hY : (((a ^ i).y : ℤ) : ZMod M) = ↑(a ^ j).y := congrArg Prod.snd he
+    have hm : a ^ (j - i) = a ^ j * (a ^ i)⁻¹ := by
+      conv_rhs => rw [show j = j - i + i by omega, pow_add]
+      simp
+    have hn := congrArg (fun z : ℤ => (z : ZMod M)) (a ^ i).prop
+    push_cast at hn
+    refine ⟨j - i, by omega, ?_, ?_⟩
+    · rw [hm, Pell.Solution₁.x_mul, Pell.Solution₁.x_inv, Pell.Solution₁.y_inv]
+      push_cast
+      rw [← hX, ← hY]
+      linear_combination hn
+    · rw [hm, Pell.Solution₁.y_mul, Pell.Solution₁.x_inv, Pell.Solution₁.y_inv]
+      push_cast
+      rw [← hX, ← hY]
+      ring
+  obtain ⟨i, j, hne, he⟩ := Finite.exists_ne_map_eq_of_infinite f
+  rcases lt_or_gt_of_ne hne with h | h
+  · exact hper h he
+  · exact hper h he.symm
+
+/-- A positive Pell solution can be lifted arbitrarily far while preserving
+both coordinate residues modulo a prescribed positive modulus. -/
+theorem pell_lift_same_residue {D k₀ l₀ M : ℕ} (hD : 0 < D) (hM : 0 < M)
+    (hk₀ : 1 < k₀) (hl₀ : 0 < l₀) (he : k₀ ^ 2 = D * l₀ ^ 2 + 1) (N : ℕ) :
+    ∃ k l : ℕ, N < k ∧ 0 < l ∧ k ^ 2 = D * l ^ 2 + 1 ∧
+      k ≡ k₀ [MOD M] ∧ l ≡ l₀ [MOD M] := by
+  letI : NeZero M := ⟨hM.ne'⟩
+  have heZ : (k₀ : ℤ) ^ 2 = (D : ℤ) * (l₀ : ℤ) ^ 2 + 1 := by exact_mod_cast he
+  let a := Pell.Solution₁.mk (d := (D : ℤ)) (k₀ : ℤ) (l₀ : ℤ) (by linarith)
+  have hax : 0 < a.x := by change (0 : ℤ) < (k₀ : ℤ); omega
+  have hay : 0 < a.y := by change (0 : ℤ) < (l₀ : ℤ); omega
+  obtain ⟨n, hn, hX, hY⟩ := pell_positive_period a M
+  let v := a ^ n
+  have hvx : 0 < v.x := Pell.Solution₁.x_pow_pos hax _
+  have hvy : 0 < v.y := by
+    change 0 < (a ^ n).y
+    cases n with
+    | zero => omega
+    | succ j => exact Pell.Solution₁.y_pow_succ_pos hax hay j
+  have hvx' : 1 < v.x := by
+    have hpos : 0 < (D : ℤ) * v.y ^ 2 := by positivity
+    have he' := v.prop_x
+    by_contra! h
+    have hv1 : v.x = 1 := by omega
+    rw [hv1] at he'
+    norm_num at he'
+    omega
+  have hg (B : ℕ) : ∃ w : Pell.Solution₁ (D : ℤ), (B : ℤ) < w.x ∧ 0 < w.y ∧
+      (w.x : ZMod M) = (a.x : ZMod M) ∧ (w.y : ZMod M) = (a.y : ZMod M) := by
+    induction B with
+    | zero => exact ⟨a, hax, hay, rfl, rfl⟩
+    | succ B ih =>
+      obtain ⟨w, hw, hwy, hwX, hwY⟩ := ih
+      have hwx : 0 < w.x := by omega
+      refine ⟨w * v, ?_, Pell.Solution₁.y_mul_pos hwx hwy hvx hvy, ?_, ?_⟩
+      · rw [Pell.Solution₁.x_mul]
+        push_cast
+        have hh := mul_lt_mul_of_pos_left hvx' hwx
+        have ha : 0 ≤ (D : ℤ) * (w.y * v.y) := by positivity
+        simp only [mul_one] at hh
+        omega
+      · rw [Pell.Solution₁.x_mul]
+        push_cast
+        change (v.x : ZMod M) = 1 at hX
+        change (v.y : ZMod M) = 0 at hY
+        rw [hX, hY, mul_one, mul_zero, mul_zero, add_zero, hwX]
+      · rw [Pell.Solution₁.y_mul]
+        push_cast
+        change (v.x : ZMod M) = 1 at hX
+        change (v.y : ZMod M) = 0 at hY
+        rw [hX, hY, mul_one, mul_zero, zero_add, hwY]
+  obtain ⟨w, hw, hw0, hwX, hwY⟩ := hg N
+  let k := w.x.toNat
+  let l := w.y.toNat
+  have hkZ : (k : ℤ) = w.x := Int.toNat_of_nonneg (by omega)
+  have hlZ : (l : ℤ) = w.y := Int.toNat_of_nonneg hw0.le
+  have hwZ : (k : ℤ) ^ 2 = (D : ℤ) * (l : ℤ) ^ 2 + 1 := by
+    rw [hkZ, hlZ, w.prop_x, add_comm]
+  refine ⟨k, l, by omega, by omega, by exact_mod_cast hwZ, ?_, ?_⟩
+  · apply (ZMod.natCast_eq_natCast_iff k k₀ M).mp
+    push_cast [← hkZ] at hwX
+    simpa [a] using hwX
+  · apply (ZMod.natCast_eq_natCast_iff l l₀ M).mp
+    push_cast [← hlZ] at hwY
+    simpa [a] using hwY
+
+private theorem coprime_quotient_of_modEq_square {x q : ℕ} (hq : 0 < q)
+    (h : x ≡ q [MOD q ^ 2]) : ∃ c : ℕ, x = q * c ∧ c.Coprime q := by
+  have hmod := h.of_dvd (show q ∣ q ^ 2 from by rw [pow_two]; exact Nat.dvd_mul_right q q)
+  obtain ⟨c, hc⟩ := (hmod.dvd_iff (dvd_refl q)).mpr (dvd_refl q)
+  have hm : q * c ≡ q * 1 [MOD q * q] := by simpa [← hc, pow_two] using h
+  have he : c ≡ 1 [MOD q] := Nat.ModEq.mul_left_cancel' hq.ne' hm
+  refine ⟨c, hc, ?_⟩
+  change c.gcd q = 1
+  rw [he.gcd_eq, Nat.gcd_one_left]
+
+private theorem pell_lift_preserves_internal_factors_mod {D b k₀ l₀ R : ℕ}
+    (hD : 0 < D) (hb : 0 < b) (hR : 0 < R)
+    (hl₀ : 0 < l₀) (he : k₀ ^ 2 = 4 * D * l₀ ^ 2 + 1) (N : ℕ) :
+    ∃ k l a c : ℕ, N < k ∧ 0 < l ∧ k ^ 2 = 4 * D * l ^ 2 + 1 ∧
+      1 < k₀ * b - l₀ ∧ 1 < a ∧ 1 < c ∧
+      k * b - l = (k₀ * b - l₀) * a ∧ k * b + l = (k₀ * b + l₀) * c ∧
+      a.Coprime (k₀ * b - l₀) ∧ c.Coprime (k₀ * b + l₀) ∧
+      k ≡ k₀ [MOD R] ∧ l ≡ l₀ [MOD R] := by
+  have hlk {k l : ℕ} (h : k ^ 2 = 4 * D * l ^ 2 + 1) : 2 * l < k := by
+    by_contra hc
+    have hm := Nat.pow_le_pow_left (show k ≤ 2 * l by omega) 2
+    have hb' := Nat.mul_le_mul_right (l ^ 2) (show 4 ≤ 4 * D by omega)
+    nlinarith only [h, hm, hb']
+  have hk₀ : 1 < k₀ := by have := hlk he; omega
+  let X := k₀ * b - l₀
+  let Y := k₀ * b + l₀
+  have hkb (k : ℕ) : k ≤ k * b := by
+    simpa only [mul_one] using Nat.mul_le_mul_left k (show 1 ≤ b from hb)
+  have hX : 1 < X := by dsimp [X]; have := hkb k₀; have := hlk he; omega
+  have hY : 1 < Y := by dsimp [Y]; have := hkb k₀; omega
+  let M := R * (X ^ 2 * Y ^ 2)
+  have hM : 0 < M := by dsimp [M]; positivity
+  have hRD : R ∣ M := Nat.dvd_mul_right R _
+  have hXYD : X ^ 2 * Y ^ 2 ∣ M := Nat.dvd_mul_left _ R
+  obtain ⟨k, l, hN, hl, hk, hkM, hlM⟩ :=
+    pell_lift_same_residue (show 0 < 4 * D by omega) hM hk₀ hl₀ he (2 * (N + X + Y))
+  have hxB : X < k * b - l := by have := hlk hk; have := hkb k; omega
+  have hyB : Y < k * b + l := by have := hkb k; omega
+  have hxm : k * b - l ≡ X [MOD M] := by
+    apply Nat.ModEq.add_right_cancel hlM
+    rw [Nat.sub_add_cancel (by have := hlk hk; have := hkb k; omega)]
+    change k * b ≡ k₀ * b - l₀ + l₀ [MOD M]
+    rw [Nat.sub_add_cancel (by have := hlk he; have := hkb k₀; omega)]
+    exact hkM.mul_right b
+  have hym : k * b + l ≡ Y [MOD M] := (hkM.mul_right b).add hlM
+  obtain ⟨a, ha, hac⟩ := coprime_quotient_of_modEq_square
+    (show 0 < X by omega) (hxm.of_dvd ((Nat.dvd_mul_right (X ^ 2) (Y ^ 2)).trans hXYD))
+  obtain ⟨c, hc, hcc⟩ := coprime_quotient_of_modEq_square
+    (show 0 < Y by omega) (hym.of_dvd ((Nat.dvd_mul_left (Y ^ 2) (X ^ 2)).trans hXYD))
+  have hA : 1 < a := by
+    by_contra hh
+    have hle := Nat.mul_le_mul_left X (show a ≤ 1 by omega)
+    rw [mul_one, ← ha] at hle
+    omega
+  have hC : 1 < c := by
+    by_contra hh
+    have hle := Nat.mul_le_mul_left Y (show c ≤ 1 by omega)
+    rw [mul_one, ← hc] at hle
+    omega
+  exact ⟨k, l, a, c, by omega, hl, hk, hX, hA, hC, ha, hc, hac, hcc,
+    hkM.of_dvd hRD, hlM.of_dvd hRD⟩
+
+/-- For a fixed Pell seed, both displayed blocks can be made arbitrarily
+large while keeping the entire old blocks as coprime proper factors. -/
+theorem pell_lift_preserves_internal_factors {D b k₀ l₀ : ℕ} (hD : 0 < D) (hb : 0 < b)
+    (hl₀ : 0 < l₀) (he : k₀ ^ 2 = 4 * D * l₀ ^ 2 + 1) (N : ℕ) :
+    ∃ k l a c : ℕ, N < k ∧ 0 < l ∧ k ^ 2 = 4 * D * l ^ 2 + 1 ∧
+      1 < k₀ * b - l₀ ∧ 1 < a ∧ 1 < c ∧
+      k * b - l = (k₀ * b - l₀) * a ∧ k * b + l = (k₀ * b + l₀) * c ∧
+      a.Coprime (k₀ * b - l₀) ∧ c.Coprime (k₀ * b + l₀) := by
+  obtain ⟨k, l, a, c, hkN, hl, hk, hX, ha, hc, hx, hy, hax, hcy, _⟩ :=
+    pell_lift_preserves_internal_factors_mod hD hb (show 0 < 1 by decide) hl₀ he N
+  exact ⟨k, l, a, c, hkN, hl, hk, hX, ha, hc, hx, hy, hax, hcy⟩
+
+private theorem pell_seed_mod_identity {D k₀ l₀ R : ℕ} (hR : 0 < R)
+    (hk₀ : 1 < k₀) (hl₀ : 0 < l₀) (he : k₀ ^ 2 = D * l₀ ^ 2 + 1) :
+    ∃ k l : ℕ, 0 < k ∧ 0 < l ∧ k ^ 2 = D * l ^ 2 + 1 ∧
+      k ≡ 1 [MOD R] ∧ l ≡ 0 [MOD R] := by
+  letI : NeZero R := ⟨hR.ne'⟩
+  have heZ : (k₀ : ℤ) ^ 2 = (D : ℤ) * (l₀ : ℤ) ^ 2 + 1 := by exact_mod_cast he
+  let a := Pell.Solution₁.mk (d := (D : ℤ)) (k₀ : ℤ) (l₀ : ℤ) (by linarith)
+  have hax : 0 < a.x := by change (0 : ℤ) < (k₀ : ℤ); omega
+  have hay : 0 < a.y := by change (0 : ℤ) < (l₀ : ℤ); omega
+  obtain ⟨n, hn, hX, hY⟩ := pell_positive_period a R
+  let v := a ^ n
+  have hvx : 0 < v.x := Pell.Solution₁.x_pow_pos hax _
+  have hvy : 0 < v.y := by
+    change 0 < (a ^ n).y
+    cases n with
+    | zero => omega
+    | succ j => exact Pell.Solution₁.y_pow_succ_pos hax hay j
+  let k := v.x.toNat
+  let l := v.y.toNat
+  have hkZ : (k : ℤ) = v.x := Int.toNat_of_nonneg hvx.le
+  have hlZ : (l : ℤ) = v.y := Int.toNat_of_nonneg hvy.le
+  have hV : (k : ℤ) ^ 2 = (D : ℤ) * (l : ℤ) ^ 2 + 1 := by
+    rw [hkZ, hlZ, v.prop_x, add_comm]
+  refine ⟨k, l, by omega, by omega, by exact_mod_cast hV, ?_, ?_⟩
+  · apply (ZMod.natCast_eq_natCast_iff k 1 R).mp
+    change (v.x : ZMod R) = 1 at hX
+    push_cast [← hkZ] at hX
+    simpa using hX
+  · apply (ZMod.natCast_eq_natCast_iff l 0 R).mp
+    change (v.y : ZMod R) = 0 at hY
+    push_cast [← hlZ] at hY
+    simpa using hY
+
+/-- The two Pell blocks can simultaneously have arbitrarily many distinct
+prime factors, all larger than a prescribed bound. -/
+theorem pell_blocks_with_many_large_prime_factors {D k₀ l₀ : ℕ} (hD : 0 < D)
+    (hk₀ : 1 < k₀) (hl₀ : 0 < l₀) (he : k₀ ^ 2 = 4 * D * l₀ ^ 2 + 1)
+    (B C N : ℕ) :
+    ∃ k l : ℕ, N < k ∧ 0 < l ∧ k ^ 2 = 4 * D * l ^ 2 + 1 ∧
+      C ≤ (k - l).primeFactors.card ∧ C ≤ (k + l).primeFactors.card ∧
+      ∀ q ∈ (k - l).primeFactors ∪ (k + l).primeFactors, B < q := by
+  let R := B.factorial
+  have hR : 0 < R := Nat.factorial_pos B
+  obtain ⟨a, b, ha, hb, hab, haR, hbR⟩ := pell_seed_mod_identity hR hk₀ hl₀ he
+  obtain ⟨a', b', ha'N, hb'0, hab', ha'R, hb'R⟩ :=
+    pell_lift_same_residue (show 0 < 4 * D by omega) hR
+      (show 1 < a by
+        by_contra hc
+        have hle := Nat.pow_le_pow_left (show a ≤ 1 by omega) 2
+        nlinarith only [hle, hab, Nat.mul_pos (show 0 < 4 * D by omega) (pow_pos hb 2)])
+      hb hab N
+  have hi (c : ℕ) : ∃ k l : ℕ, N < k ∧ 0 < l ∧ k ^ 2 = 4 * D * l ^ 2 + 1 ∧
+      c ≤ (k - l).primeFactors.card ∧ c ≤ (k + l).primeFactors.card ∧
+      k ≡ 1 [MOD R] ∧ l ≡ 0 [MOD R] := by
+    induction c with
+    | zero => exact ⟨a', b', ha'N, hb'0, hab', Nat.zero_le _, Nat.zero_le _,
+        ha'R.trans haR, hb'R.trans hbR⟩
+    | succ c ih =>
+      obtain ⟨k, l, _, hl, hk, hX, hY, hkR, hlR⟩ := ih
+      obtain ⟨u, v, a, b, hu, hv, huv, _, ha, hb, hx, hy, hax, hby, huR, hvR⟩ :=
+        pell_lift_preserves_internal_factors_mod hD (show 0 < 1 by decide) hR hl hk N
+      simp only [mul_one] at hx hy hax hby
+      refine ⟨u, v, hu, hv, huv, ?_, ?_, huR.trans hkR, hvR.trans hlR⟩
+      · rw [hx, hax.symm.primeFactors_mul, Finset.card_union_of_disjoint hax.symm.disjoint_primeFactors]
+        have he := Finset.card_pos.mpr (Nat.nonempty_primeFactors.mpr ha)
+        omega
+      · rw [hy, hby.symm.primeFactors_mul, Finset.card_union_of_disjoint hby.symm.disjoint_primeFactors]
+        have he := Finset.card_pos.mpr (Nat.nonempty_primeFactors.mpr hb)
+        omega
+  obtain ⟨k, l, hkN, hl, hk, hX, hY, hkR, hlR⟩ := hi C
+  have hkl : l ≤ k := by
+    by_contra h
+    have hle := Nat.pow_le_pow_left (show k ≤ l by omega) 2
+    have hD' := Nat.mul_le_mul_right (l ^ 2) (show 1 ≤ 4 * D by omega)
+    rw [one_mul] at hD'
+    omega
+  have hx : k - l ≡ 1 [MOD R] := by
+    apply Nat.ModEq.add_right_cancel hlR
+    simpa [Nat.sub_add_cancel hkl] using hkR
+  have hy : k + l ≡ 1 [MOD R] := by simpa using hkR.add hlR
+  refine ⟨k, l, hkN, hl, hk, hX, hY, ?_⟩
+  intro q hq
+  have havoid {m : ℕ} (hm : m ≡ 1 [MOD R]) (hq : q ∈ m.primeFactors) : B < q := by
+    have ⟨hqp, hqd, _⟩ := Nat.mem_primeFactors.mp hq
+    by_contra h
+    have hd : q ∣ R := Nat.dvd_factorial hqp.pos (Nat.le_of_not_gt h)
+    exact hqp.not_dvd_one (((hm.of_dvd hd).dvd_iff (dvd_refl q)).mp hqd)
+  rcases Finset.mem_union.mp hq with h | h
+  · exact havoid hx h
+  · exact havoid hy h
+
+/-- Factor-rich Pell modulators exist for each individual prime in the
+residual range; this does not assert a factor-pair match. -/
+theorem prime_pell_modulators23_with_many_large_prime_factors {p : ℕ}
+    (hp : p.Prime) (h25 : 25 < p) (hp4 : p % 4 = 1) (B C N : ℕ) :
+    ∃ k l : ℕ, N < 23 * k ^ 2 ∧ (23 * k ^ 2) % 4 = 3 ∧ 0 < l ∧ l < k ∧
+      p * (23 * k ^ 2) + 1 = (23 * p + 1) * ((k - l) * (k + l)) ∧
+      C ≤ (k - l).primeFactors.card ∧ C ≤ (k + l).primeFactors.card ∧
+      ∀ q ∈ (k - l).primeFactors ∪ (k + l).primeFactors, B < q := by
+  let D := (23 * p + 1) / 4
+  have hD : 4 * D = 23 * p + 1 := by dsimp [D]; omega
+  have hD0 : 0 < D := by omega
+  have hns : ¬ IsSquare ((23 * p + 1 : ℕ) : ℤ) := by
+    push_cast
+    exact prime_large_nonsquare_23p_plus_one hp h25
+  obtain ⟨k₀, l₀, hk₀, hl₀, he⟩ :=
+    exists_nat_pell_gt (show 0 < 23 * p + 1 by omega) hns 1
+  have he' : k₀ ^ 2 = 4 * D * l₀ ^ 2 + 1 := by rw [hD]; exact he
+  obtain ⟨k, l, hkN, hl, hk, hX, hY, hq⟩ :=
+    pell_blocks_with_many_large_prime_factors hD0 hk₀ hl₀ he' B C N
+  have hlt : l < k := by
+    by_contra h
+    have hle := Nat.pow_le_pow_left (show k ≤ l by omega) 2
+    have hD' := Nat.mul_le_mul_right (l ^ 2) (show 1 ≤ 4 * D by omega)
+    rw [one_mul] at hD'
+    omega
+  have hk4 : k ^ 2 % 4 = 1 := by
+    rw [hk, show 4 * D * l ^ 2 = 4 * (D * l ^ 2) by ring]
+    omega
+  have hs4 : (23 * k ^ 2) % 4 = 3 := by rw [Nat.mul_mod 23 (k ^ 2) 4, hk4]
+  have hbound : N < 23 * k ^ 2 := by
+    have hx : k ≤ k ^ 2 := by
+      simpa [pow_two] using Nat.mul_le_mul_right k (show 1 ≤ k by omega)
+    omega
+  have hm : 4 * D * (1 : ℕ) ^ 2 = 23 * p + 1 := by simpa using hD
+  have hf := pell_modulator_factorization hm hk (by simpa using hlt.le : l ≤ k * 1)
+  exact ⟨k, l, hbound, hs4, hl, hlt, by simpa only [hD, mul_one] using hf, hX, hY, hq⟩
+
+end SignedFactors23
+
+private theorem prime_21425019841 : Nat.Prime 21425019841 := by
+  apply lucas_primality _ (47 : ZMod 21425019841)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 2, 2, 2, 3, 3, 5, 7, 89, 11941] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem pellModulator23_on_modular_survivor :
+    (21425019841 : ℕ).Prime ∧ 21425019841 % 840 = 1 ∧
+      RemainingAfterMod17And19And23 21425019841 ∧
+      Modulator23Obstruction ((23 * 21425019841 + 1) / 24) ∧
+      PellModulator23Witness 21425019841 ∧ ES 21425019841 := by
+  have hp := prime_21425019841
+  have hw : PellModulator23Witness 21425019841 :=
+    ⟨143291, 5, 1, 13, 2862, by decide, by decide, by decide, by decide, by decide,
+      by decide, by decide, by decide⟩
+  have hs : RemainingAfterMod17And19And23 21425019841 := by
+    unfold RemainingAfterMod17And19And23 RemainingAfterMod17And19 RemainingAfterMod17Lift
+    decide
+  refine ⟨hp, by decide, hs, ?_, hw, ES_of_pellModulator23Witness hp (by decide) hw⟩
+  apply Or.inl
+  intro d hd
+  change d ∣ 143291 * 143291 at hd
+  obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  have hq : Nat.Prime 143291 := by norm_num
+  rcases hq.eq_one_or_self_of_dvd i hi with rfl | rfl <;>
+    rcases hq.eq_one_or_self_of_dvd j hj with rfl | rfl <;> decide
+
+private theorem prime_3359322389809 : Nat.Prime 3359322389809 := by
+  apply lucas_primality _ (31 : ZMod 3359322389809)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 2, 3, 3, 7, 7, 11, 47, 173, 5323] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem weightedPellModulator23_on_nonsquare_survivor :
+    (3359322389809 : ℕ).Prime ∧ 3359322389809 % 840 = 169 ∧
+      RemainingAfterMod17And19And23 3359322389809 ∧
+      Modulator23Obstruction ((23 * 3359322389809 + 1) / 24) ∧
+      ¬ PellModulator23Witness 3359322389809 ∧
+      WeightedPellModulator23Witness 3359322389809 ∧ ES 3359322389809 := by
+  have hp := prime_3359322389809
+  have hw : WeightedPellModulator23Witness 3359322389809 :=
+    ⟨1807, 42209, 833, 4, 2154, 47876187, by decide, by decide, by decide, by decide,
+      by decide, by decide, by decide, by decide⟩
+  have hs : RemainingAfterMod17And19And23 3359322389809 := by
+    unfold RemainingAfterMod17And19And23 RemainingAfterMod17And19 RemainingAfterMod17Lift
+    decide
+  refine ⟨hp, by decide, hs, ?_, ?_, hw, ES_of_weightedPellModulator23Witness hp (by decide) hw⟩
+  · apply Or.inl
+    intro d hd
+    change d ∣ ([13, 139, 42209, 42209] : List ℕ).prod at hd
+    have hm := mem_primeSubproducts_of_dvd_prod (qs := [13, 139, 42209, 42209])
+      (by intro q hq; simp at hq; rcases hq with rfl | rfl | rfl <;> norm_num) hd
+    have htable : ∀ x : ZMod 23, x ≠ 0 → x.val ∈
+        [1, 2, 3, 4, 6, 8, 9, 12, 13, 16, 18] → SquareResidue23 x := by decide
+    have hc : (primeSubproducts [13, 139, 42209, 42209]).all
+        (fun x => ([1, 2, 3, 4, 6, 8, 9, 12, 13, 16, 18] : List ℕ).contains (x % 23)) =
+          true := by decide
+    have hdmod := List.contains_iff_mem.mp (List.all_eq_true.mp hc d hm)
+    apply htable
+    · intro h0
+      have hz : d % 23 = 0 := by
+        simpa only [ZMod.val_natCast] using congrArg ZMod.val h0
+      rw [hz] at hdmod
+      exact (by decide : 0 ∉ ([1, 2, 3, 4, 6, 8, 9, 12, 13, 16, 18] : List ℕ)) hdmod
+    · simpa only [ZMod.val_natCast] using hdmod
+  · rintro ⟨b, k, l, u, t, hb, _⟩
+    have hsq : b ^ 2 = 3219350623567 := by omega
+    by_cases hl : b ≤ 1794254
+    · have hle := Nat.pow_le_pow_left hl 2
+      rw [hsq] at hle
+      exact (by decide : ¬ 3219350623567 ≤ (1794254 : ℕ) ^ 2) hle
+    · have hle := Nat.pow_le_pow_left (show 1794255 ≤ b by omega) 2
+      rw [hsq] at hle
+      exact (by decide : ¬ (1794255 : ℕ) ^ 2 ≤ 3219350623567) hle
+
+private theorem squarefree_169051 : Squarefree (169051 : ℕ) := by
+  change Squarefree ((71 : ℕ) * 2381)
+  exact (Nat.squarefree_mul (by decide)).mpr
+    ⟨(show Nat.Prime 71 by norm_num).squarefree, (show Nat.Prime 2381 by norm_num).squarefree⟩
+
+private theorem no_weightedPellModulator23_176401 :
+    ¬ WeightedPellModulator23Witness 176401 := by
+  rintro ⟨d, b, k, l, u, t, hm, hk, hl0, hl, hu, ht, hD, hS⟩
+  rw [mul_assoc] at hm
+  have hm' : d * b ^ 2 = 169051 := by omega
+  have hb : b = 1 := Nat.isUnit_iff.mp (squarefree_169051 b
+    ⟨d, by rw [← hm', pow_two]; ring⟩)
+  subst b
+  simp only [one_pow, mul_one] at hm' hl hD
+  subst d
+  have hdiv : 4 * (u * t) ∣ (23 * (176401 : ℕ) + 1) * ((k - l) * (k + l)) := by
+    convert Nat.mul_dvd_mul_left 4 hD using 1
+    ring
+  have hk' : k ^ 2 = (23 * (176401 : ℕ) + 1) * l ^ 2 + 1 := hk
+  have hcap := direct_pell_modulator23_search_bound (by decide) hk' hl hu ht hdiv hS
+  have hL : l < 11 := by
+    by_contra hn
+    have hle := Nat.pow_le_pow_left (Nat.le_of_not_gt hn) 2
+    change (121 : ℕ) ≤ l ^ 2 at hle
+    omega
+  let lo (i : Fin 11) : ℕ :=
+    [1, 2014, 4028, 6042, 8057, 10071, 12085, 14099, 16114, 18128, 20142].getD i.val 0
+  have htable : ∀ i : Fin 11, 0 < i.val →
+      (lo i) ^ 2 < 4057224 * i.val ^ 2 + 1 ∧
+      4057224 * i.val ^ 2 + 1 < (lo i + 1) ^ 2 := by decide
+  obtain ⟨hlo, hhi⟩ := htable ⟨l, hL⟩ hl0
+  change (lo ⟨l, hL⟩) ^ 2 < 4057224 * l ^ 2 + 1 at hlo
+  change 4057224 * l ^ 2 + 1 < (lo ⟨l, hL⟩ + 1) ^ 2 at hhi
+  have hh : 4057224 * l ^ 2 + 1 = k ^ 2 := hk'.symm
+  rw [hh] at hlo hhi
+  by_cases hle : k ≤ lo ⟨l, hL⟩
+  · exact (not_le_of_gt hlo) (Nat.pow_le_pow_left hle 2)
+  · exact (not_le_of_gt hhi) (Nat.pow_le_pow_left (show lo ⟨l, hL⟩ + 1 ≤ k by omega) 2)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+/-- The weighted Pell route is not a cover of even the modular survivors
+with a modulator-23 obstruction. ED1 resolves this particular survivor. -/
+theorem weightedPellModulator23_misses_176401 :
+    (176401 : ℕ).Prime ∧ 176401 % 840 = 1 ∧
+      RemainingAfterMod17And19And23 176401 ∧
+      Modulator23Obstruction ((23 * 176401 + 1) / 24) ∧
+      ¬ WeightedPellModulator23Witness 176401 ∧ ES 176401 := by
+  have hp : Nat.Prime 176401 := by norm_num
+  have hs : RemainingAfterMod17And19And23 176401 := by
+    unfold RemainingAfterMod17And19And23 RemainingAfterMod17And19 RemainingAfterMod17Lift
+    decide
+  refine ⟨hp, by decide, hs, ?_, no_weightedPellModulator23_176401, ?_⟩
+  · apply Or.inl
+    intro d hd
+    change d ∣ (71 : ℕ) * 2381 at hd
+    obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+    rcases (show Nat.Prime 71 by norm_num).eq_one_or_self_of_dvd i hi with rfl | rfl <;>
+      rcases (show Nat.Prime 2381 by norm_num).eq_one_or_self_of_dvd j hj with rfl | rfl <;> decide
+  · exact ES_of_ed1_divisor 176401 11 241 (by decide) (by decide) (by decide)
+      (by decide) (by decide)
+
+private theorem squarefree_483001 : Squarefree (483001 : ℕ) := by
+  change Squarefree ((547 : ℕ) * 883)
+  exact (Nat.squarefree_mul (by decide)).mpr
+    ⟨(show Nat.Prime 547 by norm_num).squarefree, (show Nat.Prime 883 by norm_num).squarefree⟩
+
+private theorem no_weightedPellModulator23_504001 : ¬ WeightedPellModulator23Witness 504001 := by
+  rintro ⟨d, b, k, l, u, t, hm, hk, hl0, hl, hu, ht, hD, hS⟩
+  rw [mul_assoc] at hm
+  have hm' : d * b ^ 2 = 483001 := by omega
+  have hb : b = 1 := Nat.isUnit_iff.mp (squarefree_483001 b ⟨d, by rw [← hm', pow_two]; ring⟩)
+  subst b
+  simp only [one_pow, mul_one] at hm' hl hD
+  subst d
+  have hdiv : 4 * (u * t) ∣ (23 * (504001 : ℕ) + 1) * ((k - l) * (k + l)) := by
+    convert Nat.mul_dvd_mul_left 4 hD using 1
+    ring
+  have hk' : k ^ 2 = (23 * (504001 : ℕ) + 1) * l ^ 2 + 1 := hk
+  have hcap := direct_pell_modulator23_search_bound (by decide) hk' hl hu ht hdiv hS
+  have hL : l < 18 := by
+    by_contra hn
+    have hle := Nat.pow_le_pow_left (Nat.le_of_not_gt hn) 2
+    change (324 : ℕ) ≤ l ^ 2 at hle
+    omega
+  let lo (i : Fin 18) : ℕ :=
+    [1, 3404, 6809, 10214, 13618, 17023, 20428, 23832, 27237, 30642, 34047, 37451,
+      40856, 44261, 47665, 51070, 54475, 57880].getD i.val 0
+  have htable : ∀ i : Fin 18, 0 < i.val →
+      (lo i) ^ 2 < 11592024 * i.val ^ 2 + 1 ∧
+      11592024 * i.val ^ 2 + 1 < (lo i + 1) ^ 2 := by decide
+  obtain ⟨hlo, hhi⟩ := htable ⟨l, hL⟩ hl0
+  change (lo ⟨l, hL⟩) ^ 2 < 11592024 * l ^ 2 + 1 at hlo
+  change 11592024 * l ^ 2 + 1 < (lo ⟨l, hL⟩ + 1) ^ 2 at hhi
+  have hh : 11592024 * l ^ 2 + 1 = k ^ 2 := hk'.symm
+  rw [hh] at hlo hhi
+  by_cases hle : k ≤ lo ⟨l, hL⟩
+  · exact (not_le_of_gt hlo) (Nat.pow_le_pow_left hle 2)
+  · exact (not_le_of_gt hhi) (Nat.pow_le_pow_left (show lo ⟨l, hL⟩ + 1 ≤ k by omega) 2)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem signedFactorModulator_on_23_pell_miss :
+    (504001 : ℕ).Prime ∧ 504001 % 840 = 1 ∧
+      RemainingAfterMod17And19And23 504001 ∧
+      Modulator23Obstruction ((23 * 504001 + 1) / 24) ∧
+      ¬ WeightedPellModulator23Witness 504001 ∧ SignedFactorModulatorWitness 504001 ∧ ES 504001 := by
+  have hp : Nat.Prime 504001 := by norm_num
+  have hw : SignedFactorModulatorWitness 504001 := by
+    refine ⟨227, 113, 383, 3, 108, [(3, 1), (11, 35), (73, 31)],
+      by decide, by decide, by decide, by decide, ?_, by decide, by decide⟩
+    intro w hw'
+    simp at hw'
+    rcases hw' with rfl | rfl | rfl <;> decide
+  have hs : RemainingAfterMod17And19And23 504001 := by
+    unfold RemainingAfterMod17And19And23 RemainingAfterMod17And19 RemainingAfterMod17Lift
+    decide
+  refine ⟨hp, by decide, hs, ?_, no_weightedPellModulator23_504001, hw,
+    ES_of_signedFactorModulatorWitness hp (by decide) hw⟩
+  apply Or.inl
+  intro d hd
+  change d ∣ (547 : ℕ) * 883 at hd
+  obtain ⟨i, j, hi, hj, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  rcases (show Nat.Prime 547 by norm_num).eq_one_or_self_of_dvd i hi with rfl | rfl <;>
+    rcases (show Nat.Prime 883 by norm_num).eq_one_or_self_of_dvd j hj with rfl | rfl <;> decide
+
+private theorem no_weightedPellModulator23_5876641 :
+    ¬ WeightedPellModulator23Witness 5876641 := by
+  rintro ⟨d, b, k, l, u, t, hm, hk, hl0, hl, hu, ht, hD, hS⟩
+  rw [mul_assoc] at hm
+  have hm' : d * b ^ 2 = 5631781 := by omega
+  have hq : Nat.Prime 5631781 := by norm_num
+  have hb : b = 1 := Nat.isUnit_iff.mp (hq.squarefree b
+    ⟨d, by rw [← hm', pow_two]; ring⟩)
+  subst b
+  simp only [one_pow, mul_one] at hm' hl hD
+  subst d
+  have hdiv : 4 * (u * t) ∣ (23 * (5876641 : ℕ) + 1) * ((k - l) * (k + l)) := by
+    convert Nat.mul_dvd_mul_left 4 hD using 1
+    ring
+  have hk' : k ^ 2 = (23 * (5876641 : ℕ) + 1) * l ^ 2 + 1 := hk
+  have hcap := direct_pell_modulator23_search_bound (by decide) hk' hl hu ht hdiv hS
+  have hL : l < 61 := by
+    by_contra hn
+    have hle := Nat.pow_le_pow_left (Nat.le_of_not_gt hn) 2
+    change (3721 : ℕ) ≤ l ^ 2 at hle
+    omega
+  let lo (i : Fin 61) : ℕ :=
+    [1, 11625, 23251, 34877, 46503, 58129, 69755, 81381, 93007, 104633, 116259,
+     127885, 139511, 151137, 162763, 174389, 186015, 197641, 209267, 220893,
+     232519, 244144, 255770, 267396, 279022, 290648, 302274, 313900, 325526,
+     337152, 348778, 360404, 372030, 383656, 395282, 406908, 418534, 430160,
+     441786, 453412, 465038, 476664, 488289, 499915, 511541, 523167, 534793,
+     546419, 558045, 569671, 581297, 592923, 604549, 616175, 627801, 639427,
+     651053, 662679, 674305, 685931, 697557].getD i.val 0
+  have htable : ∀ i : Fin 61, 0 < i.val →
+      (lo i) ^ 2 < 135162744 * i.val ^ 2 + 1 ∧
+      135162744 * i.val ^ 2 + 1 < (lo i + 1) ^ 2 := by decide
+  obtain ⟨hlo, hhi⟩ := htable ⟨l, hL⟩ hl0
+  change (lo ⟨l, hL⟩) ^ 2 < 135162744 * l ^ 2 + 1 at hlo
+  change 135162744 * l ^ 2 + 1 < (lo ⟨l, hL⟩ + 1) ^ 2 at hhi
+  have hh : 135162744 * l ^ 2 + 1 = k ^ 2 := hk'.symm
+  rw [hh] at hlo hhi
+  by_cases hle : k ≤ lo ⟨l, hL⟩
+  · exact (not_le_of_gt hlo) (Nat.pow_le_pow_left hle 2)
+  · exact (not_le_of_gt hhi) (Nat.pow_le_pow_left (show lo ⟨l, hL⟩ + 1 ≤ k by omega) 2)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem adaptivePellEight_on_23_pell_miss :
+    (5876641 : ℕ).Prime ∧ 5876641 % 840 = 1 ∧
+      RemainingAfterMod17And19And23 5876641 ∧
+      Modulator23Obstruction ((23 * 5876641 + 1) / 24) ∧
+      ¬ WeightedPellModulator23Witness 5876641 ∧
+      AdaptivePellEightWitness 5876641 ∧ ES 5876641 := by
+  have hp : Nat.Prime 5876641 := by norm_num
+  have hw : AdaptivePellEightWitness 5876641 :=
+    ⟨4772, 31, 2, 42127, by decide, by decide, by decide, by decide, by decide, by decide,
+      by decide, by decide⟩
+  have hs : RemainingAfterMod17And19And23 5876641 := by
+    unfold RemainingAfterMod17And19And23 RemainingAfterMod17And19 RemainingAfterMod17Lift
+    decide
+  refine ⟨hp, by decide, hs, ?_, no_weightedPellModulator23_5876641, hw,
+    ES_of_adaptivePellEightWitness hp (by decide) hw⟩
+  apply Or.inl
+  intro d hd
+  change d ∣ 5631781 at hd
+  rcases (show Nat.Prime 5631781 by norm_num).eq_one_or_self_of_dvd d hd with rfl | rfl <;> decide
+
+private theorem prime_37346401 : Nat.Prime 37346401 := by
+  apply lucas_primality _ (59 : ZMod 37346401)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 2, 2, 3, 3, 3, 5, 5, 7, 13, 19] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem prime_35790301 : Nat.Prime 35790301 := by
+  apply lucas_primality _ (2 : ZMod 35790301)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 3, 3, 5, 5, 7, 13, 19, 23] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+private theorem no_weightedPellModulator23_37346401 :
+    ¬ WeightedPellModulator23Witness 37346401 := by
+  rintro ⟨d, b, k, l, u, t, hm, hk, hl0, hl, hu, ht, hD, hS⟩
+  rw [mul_assoc] at hm
+  have hm' : d * b ^ 2 = 35790301 := by omega
+  have hb : b = 1 := Nat.isUnit_iff.mp (prime_35790301.squarefree b
+    ⟨d, by rw [← hm', pow_two]; ring⟩)
+  subst b
+  simp only [one_pow, mul_one] at hm' hl hD
+  subst d
+  have hdiv : 4 * (u * t) ∣ (23 * (37346401 : ℕ) + 1) * ((k - l) * (k + l)) := by
+    convert Nat.mul_dvd_mul_left 4 hD using 1
+    ring
+  have hk' : k ^ 2 = (23 * (37346401 : ℕ) + 1) * l ^ 2 + 1 := hk
+  have hcap := direct_pell_modulator23_search_bound (by decide) hk' hl hu ht hdiv hS
+  have hL : l < 154 := by
+    by_contra hn
+    have hle := Nat.pow_le_pow_left (Nat.le_of_not_gt hn) 2
+    change (23716 : ℕ) ≤ l ^ 2 at hle
+    omega
+  let lo (i : Fin 154) : ℕ := 29308142622 * i.val / 1000000
+  have htable : ∀ i : Fin 154, 0 < i.val →
+      (lo i) ^ 2 < 858967224 * i.val ^ 2 + 1 ∧
+      858967224 * i.val ^ 2 + 1 < (lo i + 1) ^ 2 := by decide
+  obtain ⟨hlo, hhi⟩ := htable ⟨l, hL⟩ hl0
+  change (lo ⟨l, hL⟩) ^ 2 < 858967224 * l ^ 2 + 1 at hlo
+  change 858967224 * l ^ 2 + 1 < (lo ⟨l, hL⟩ + 1) ^ 2 at hhi
+  have hh : 858967224 * l ^ 2 + 1 = k ^ 2 := hk'.symm
+  rw [hh] at hlo hhi
+  by_cases hle : k ≤ lo ⟨l, hL⟩
+  · exact (not_le_of_gt hlo) (Nat.pow_le_pow_left hle 2)
+  · exact (not_le_of_gt hhi) (Nat.pow_le_pow_left (show lo ⟨l, hL⟩ + 1 ≤ k by omega) 2)
+
+private def increasingResidues : List ℕ → Bool
+  | x :: y :: xs => decide (x < y) && increasingResidues (y :: xs)
+  | _ => true
+
+private theorem increasingResidues_sound : ∀ xs : List ℕ,
+    increasingResidues xs = true → xs.Chain' (· < ·)
+  | [] => fun _ => by simp
+  | [_] => fun _ => by simp
+  | x :: y :: xs => by
+    intro h
+    simp only [increasingResidues, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact List.Chain'.cons h.1 (increasingResidues_sound (y :: xs) h.2)
+
+private def noOppositeSubproductResidues (qs : List ℕ) (s : ℕ) : Bool :=
+  let ds := (primeSubproducts qs).dedup
+  let pos := ds.map (· % s)
+  let neg := ds.map (fun x => (s - x % s) % s)
+  increasingResidues (List.insertionSort (· ≤ ·) (pos ++ neg))
+
+private theorem no_factor_pair_of_subproduct_residues {s u t : ℕ} {qs : List ℕ}
+    (hpr : ∀ q ∈ qs, q.Prime) (hu : u ∣ qs.prod) (ht : t ∣ qs.prod)
+    (hs : 0 < s) (h : noOppositeSubproductResidues qs s = true) :
+    ¬ s ∣ u + t := by
+  let ds := (primeSubproducts qs).dedup
+  let pos := ds.map (· % s)
+  let neg := ds.map (fun x => (s - x % s) % s)
+  have hU : u ∈ ds := List.mem_dedup.mpr (mem_primeSubproducts_of_dvd_prod hpr hu)
+  have hT : t ∈ ds := List.mem_dedup.mpr (mem_primeSubproducts_of_dvd_prod hpr ht)
+  have hsorted : (List.insertionSort (· ≤ ·) (pos ++ neg)).Nodup :=
+    (List.chain'_iff_pairwise.mp (increasingResidues_sound _ h)).imp (fun hlt => ne_of_lt hlt)
+  have hnd : (pos ++ neg).Nodup := (List.perm_insertionSort (· ≤ ·) _).nodup_iff.mp hsorted
+  have hdis := List.disjoint_left.mp (List.disjoint_of_nodup_append hnd)
+  intro hd
+  have htlt := Nat.mod_lt t hs
+  have hult := Nat.mod_lt u hs
+  have hmod : (u % s + t % s) % s = 0 := by
+    rw [← Nat.add_mod]
+    exact Nat.mod_eq_zero_of_dvd hd
+  obtain ⟨q, heq⟩ := Nat.dvd_of_mod_eq_zero hmod
+  have hq : q ≤ 1 := by
+    by_contra hn
+    have hh := Nat.mul_le_mul_left s (show 2 ≤ q by omega)
+    rw [← heq] at hh
+    omega
+  have he : u % s = (s - t % s) % s := by
+    interval_cases q
+    · simp only [mul_zero] at heq
+      have hZ : t % s = 0 := by omega
+      rw [hZ, Nat.sub_zero, Nat.mod_self]
+      omega
+    · rw [mul_one] at heq
+      have hh : s - t % s = u % s := by omega
+      rw [hh, Nat.mod_mod]
+  exact hdis (List.mem_map.mpr ⟨u, hU, rfl⟩) (List.mem_map.mpr ⟨t, hT, he.symm⟩)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem subproduct_cert_2097 :
+    noOppositeSubproductResidues [2, 2, 2, 2, 2, 11, 17, 163, 3391, 1430603] 2097 = true := by
+  decide
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem subproduct_cert_2799 :
+    noOppositeSubproductResidues [2, 7, 7, 13, 571, 99527, 111031] 2799 = true := by
+  decide
+
+private theorem subproduct_primes_root1 :
+    ∀ q ∈ ([2, 2, 2, 2, 2, 11, 17, 163, 3391, 1430603] : List ℕ), q.Prime := by
+  intro q hq
+  simp at hq
+  rcases hq with rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+
+private theorem subproduct_primes_root2 :
+    ∀ q ∈ ([2, 7, 7, 13, 571, 99527, 111031] : List ℕ), q.Prime := by
+  intro q hq
+  simp at hq
+  rcases hq with rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+
+private theorem no_adaptivePellEight_root1 {u t : ℕ}
+    (hd : u * t ∣ 2 * ((3 * 16213501 - 1) * (3 * 16213501 + 1))) :
+    ¬ 9 * 56311207 ∣ u + t := by
+  have hv : 2 * ((3 * 16213501 - 1) * (3 * 16213501 + 1)) =
+      ([2, 2, 2, 2, 2, 11, 17, 163, 3391, 1430603] : List ℕ).prod := by
+    norm_num [List.prod_cons]
+  rw [hv] at hd
+  intro hs
+  exact no_factor_pair_of_subproduct_residues subproduct_primes_root1
+    ((Nat.dvd_mul_right u t).trans hd) ((Nat.dvd_mul_left t u).trans hd)
+    (by decide) subproduct_cert_2097 ((by decide : 2097 ∣ 9 * 56311207).trans hs)
+
+private theorem no_adaptivePellEight_root2 {u t : ℕ}
+    (hd : u * t ∣ 2 * ((3 * 21132900 - 1) * (3 * 21132900 + 1))) :
+    ¬ 9 * 95666399 ∣ u + t := by
+  have hv : 2 * ((3 * 21132900 - 1) * (3 * 21132900 + 1)) =
+      ([2, 7, 7, 13, 571, 99527, 111031] : List ℕ).prod := by
+    norm_num [List.prod_cons]
+  rw [hv] at hd
+  intro hs
+  exact no_factor_pair_of_subproduct_residues subproduct_primes_root2
+    ((Nat.dvd_mul_right u t).trans hd) ((Nat.dvd_mul_left t u).trans hd)
+    (by decide) subproduct_cert_2799 ((by decide : 2799 ∣ 9 * 95666399).trans hs)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem no_adaptivePellEightWitness_37346401 : ¬ AdaptivePellEightWitness 37346401 := by
+  rintro ⟨b, s, u, t, _, hb, _, hm, hu, ht, hd, hs⟩
+  have hroot := adaptive_modulator_seed_roots (D := 2) (c := 16213501) (t := 56311207)
+    prime_37346401 hb
+    (by decide : (16213501 : ℕ) < 37346401) hm
+    (by norm_num : 8 * (16213501 : ℕ) ^ 2 = 56311207 * 37346401 + 1)
+  rcases hroot with rfl | hroot
+  · have hS : s = 56311207 := by omega
+    subst s
+    exact no_adaptivePellEight_root1 hd hs
+  · have hb' : b = 21132900 := by omega
+    subst b
+    have hS : s = 95666399 := by omega
+    subst s
+    exact no_adaptivePellEight_root2 hd hs
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+theorem adaptivePell_on_two_pell_misses :
+    (37346401 : ℕ).Prime ∧ 37346401 % 840 = 1 ∧
+      RemainingAfterMod17And19And23 37346401 ∧
+      Modulator23Obstruction ((23 * 37346401 + 1) / 24) ∧
+      ¬ WeightedPellModulator23Witness 37346401 ∧ ¬ AdaptivePellEightWitness 37346401 ∧
+      AdaptivePellWitness 37346401 ∧ ES 37346401 := by
+  have hw : AdaptivePellWitness 37346401 :=
+    ⟨3, 5851, 11, 7, 2, 5, 40959, by decide, by decide, by decide, by decide,
+      by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  have hs : RemainingAfterMod17And19And23 37346401 := by
+    unfold RemainingAfterMod17And19And23 RemainingAfterMod17And19 RemainingAfterMod17Lift
+    decide
+  refine ⟨prime_37346401, by decide, hs, ?_, no_weightedPellModulator23_37346401,
+    no_adaptivePellEightWitness_37346401, hw, ES_of_adaptivePellWitness prime_37346401 (by decide) hw⟩
+  apply Or.inl
+  intro d hd
+  change d ∣ 35790301 at hd
+  rcases prime_35790301.eq_one_or_self_of_dvd d hd with rfl | rfl <;> decide
+/-- In the hard classes, an old factor pair from `23*p+1` cannot be
+reused at a different modulator. -/
+theorem modulator23_reused_pair_forces_modulator {p u t s : ℕ}
+    (hp : p.Prime) (hp5 : p % 5 ≠ 3) (hu : 0 < u) (ht : 0 < t)
+    (hs : s % 4 = 3) (hD : 4 * (u * t) ∣ 23 * p + 1)
+    (hsD : 4 * (u * t) ∣ s * p + 1) (hS : s ∣ u + t) : s = 23 := by
+  let D := 4 * (u * t)
+  have hcop : D.Coprime p := by
+    apply Nat.Coprime.symm
+    apply hp.coprime_iff_not_dvd.mpr
+    intro hd
+    exact hp.not_dvd_one ((Nat.dvd_add_iff_right (Nat.dvd_mul_left p 23)).mpr (hd.trans hD))
+  have hmod : s ≡ 23 [MOD D] := by
+    apply Nat.ModEq.cancel_right_of_coprime hcop.gcd_eq_one
+    exact Nat.ModEq.add_right_cancel' 1 (hsD.modEq_zero_nat.trans hD.zero_modEq_nat)
+  have hsum : u + t ≤ u * t + 1 := by
+    have hz : (u : ℤ) + t ≤ (u : ℤ) * t + 1 := by
+      nlinarith [mul_nonneg (show (0 : ℤ) ≤ (u : ℤ) - 1 by omega)
+        (show (0 : ℤ) ≤ (t : ℤ) - 1 by omega)]
+    exact_mod_cast hz
+  have hsle := Nat.le_of_dvd (show 0 < u + t by omega) hS
+  have hslt : s < D := by
+    dsimp [D]
+    have hpos := Nat.mul_pos hu ht
+    omega
+  by_cases h23 : 23 < D
+  · change s % D = 23 % D at hmod
+    exact (Nat.mod_eq_of_lt hslt).symm.trans (hmod.trans (Nat.mod_eq_of_lt h23))
+  · have hs3 : s = 3 := by
+      dsimp [D] at h23
+      omega
+    have hd20 : 4 * (u * t) ∣ 20 := (Nat.modEq_iff_dvd' (by decide : 3 ≤ 23)).mp
+      (hs3 ▸ hmod)
+    have hut5 : u * t ∣ 5 := Nat.dvd_of_mul_dvd_mul_left (by decide : 0 < 4) hd20
+    rcases (show Nat.Prime 5 by decide).eq_one_or_self_of_dvd _ hut5 with h | h
+    · omega
+    · have hh : 5 ∣ 23 * p + 1 := by
+        rw [h] at hD
+        exact (by decide : 5 ∣ 4 * 5).trans hD
+      have hh' := Nat.mod_eq_zero_of_dvd hh
+      rw [Nat.add_mod, Nat.mul_mod 23 p 5] at hh'
+      omega
+
+theorem modulator23_obstruction_blocks_reused_pairs {p m u t s : ℕ}
+    (hp : p.Prime) (hp5 : p % 5 ≠ 3) (hm : 24 * m = 23 * p + 1)
+    (h : Modulator23Obstruction m) (hs : s % 4 = 3)
+    (hu : 0 < u) (ht : 0 < t) (hd : u * t ∣ 6 * m)
+    (hsD : 4 * (u * t) ∣ s * p + 1) : ¬ s ∣ u + t := by
+  intro hS
+  have hD : 4 * (u * t) ∣ 23 * p + 1 := by
+    rw [← hm, show 24 * m = 4 * (6 * m) by ring]
+    exact Nat.mul_dvd_mul_left _ hd
+  have he := modulator23_reused_pair_forces_modulator hp hp5 hu ht hs hD hsD hS
+  rw [he] at hS
+  exact modulator23_obstruction_no_pair h
+    ((Nat.dvd_mul_right u t).trans hd) ((Nat.dvd_mul_left t u).trans hd) hS
+
+/-- The combination of the forced factors can work without any unit
+factor witness at modulator 23. -/
+theorem baseSignedFactors23_without_unit_at_23 :
+    (400681 : ℕ).Prime ∧ 400681 % 840 = 1 ∧ BaseSignedFactors23 400681 ∧
+      ¬ ∃ d : ℕ, d ∣ (23 * 400681 + 1) / 4 ∧ d % 23 = 22 := by
+  refine ⟨by norm_num, by decide,
+    ⟨37, 5, by decide, by decide, Or.inr ⟨2, 1, by decide, by decide, by decide, by decide⟩⟩, ?_⟩
+  rintro ⟨d, hd, h23⟩
+  have hd' : d ∣ ([2, 2, 3, 37, 5189] : List ℕ).prod := hd
+  have hm := mem_primeSubproducts_of_dvd_prod (qs := [2, 2, 3, 37, 5189])
+    (by intro q hq; simp at hq; rcases hq with rfl | rfl | rfl | rfl <;> norm_num) hd'
+  have hc : (primeSubproducts [2, 2, 3, 37, 5189]).all (fun d => d % 23 != 22) = true := by decide
+  have hbad := List.all_eq_true.mp hc d hm
+  simp [h23] at hbad
+
+/-- The signed construction can succeed even when the single-divisor
+modulator-23 construction has no candidate. -/
+theorem signedFactors23_without_23_divisor :
+    (466201 : ℕ).Prime ∧ 466201 % 840 = 1 ∧ SignedFactors23 466201 ∧
+      ¬ ∃ t : ℕ, 20 < t ∧ t % 23 = 20 ∧ 12 * t ∣ 23 * 466201 + 1 := by
+  refine ⟨by norm_num, by decide,
+    ⟨11, 10, [(2, 1), (2, 1), (2, 1), (2, 1), (3, 8)], by decide, by decide,
+      by decide, ?_, by decide⟩, ?_⟩
+  · intro w hw
+    simp at hw
+    rcases hw with rfl | rfl <;> decide
+  · rintro ⟨t, _, ht23, hd⟩
+    have hd' : t ∣ ([2, 2, 2, 2, 11, 5077] : List ℕ).prod := by
+      apply Nat.dvd_of_mul_dvd_mul_left (by decide : 0 < 12)
+      exact hd
+    have hmem := mem_primeSubproducts_of_dvd_prod (qs := [2, 2, 2, 2, 11, 5077])
+      (by intro q hq; simp at hq; rcases hq with rfl | rfl | rfl <;> norm_num) hd'
+    have hall : (primeSubproducts [2, 2, 2, 2, 11, 5077]).all (fun w => w % 23 != 20) = true := by
+      decide
+    have ht := List.all_eq_true.mp hall t hmem
+    simp [ht23] at ht
+
+/-- In the modulator-23 construction, a large offset admits no primitive
+unweighted pair unless the recovered cofactor is a multiple of 12. -/
+theorem no_23_unweighted_at_offset {r x v : ℕ} (hv : 0 < v)
+    (hr : 100 * v ^ 2 < r) (hx : 12 * x + v = 23 * v * r) (hv12 : ¬ 12 ∣ v) :
+    ¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e * f ∣ x ∧ r ∣ e + f := by
+  have hx0 : 0 < x := by
+    by_contra h
+    have h' : x = 0 := by omega
+    have hle := Nat.mul_le_mul_left (23 * v) (show 1 ≤ r by omega)
+    simp [h', mul_one] at hx hle
+    omega
+  suffices h : ∀ e f : ℕ, 0 < e → e ≤ f → e.Coprime f → e * f ∣ x → r ∣ e + f → False by
+    rintro ⟨e, f, he, hf, hc, hd, hs⟩
+    rcases le_total e f with hel | hfl
+    · exact h e f he hel hc hd hs
+    · exact h f e hf hfl hc.symm (by rwa [mul_comm f e]) (by rwa [add_comm f e])
+  intro e f he hef hc hd hs
+  obtain ⟨k, hk⟩ := hs
+  have hk0 : 0 < k := Nat.pos_of_ne_zero (fun z => by simp [z] at hk; omega)
+  have hefX : e * f ≤ x := Nat.le_of_dvd hx0 hd
+  have hE : e < 4 * v := by
+    apply Nat.lt_of_mul_lt_mul_right (a := r)
+    nlinarith only [hx, hefX, Nat.mul_le_mul_left e hef,
+      Nat.mul_le_mul_left r (show 1 ≤ k by omega), hk,
+      Nat.mul_le_mul_left e (show r ≤ e + f by
+        rw [hk]; simpa using Nat.mul_le_mul_left r (show 1 ≤ k by omega)),
+      Nat.mul_pos hv (show 0 < r by omega)]
+  have hfB : v * (k + 23 * e) < f := by
+    have h1 : 99 * v ^ 2 < r - v := by
+      have hvv : v ≤ v ^ 2 := by
+        simpa [pow_two] using Nat.mul_le_mul_left v (show 1 ≤ v by omega)
+      omega
+    have h2 := Nat.mul_le_mul_right (r - v) (show 1 ≤ k by omega)
+    have h3 : v * (23 * e) + e ≤ 96 * v ^ 2 := by
+      have hvv : v ≤ v ^ 2 := by
+        simpa [pow_two] using Nat.mul_le_mul_left v (show 1 ≤ v by omega)
+      nlinarith only [hvv, hE, Nat.mul_le_mul_left (23 * v) hE.le]
+    have h4 : k * (r - v) + k * v = r * k := by
+      rw [← Nat.mul_add, Nat.sub_add_cancel (by omega : v ≤ r), Nat.mul_comm]
+    rw [Nat.mul_add, Nat.mul_comm v k]
+    simp only [one_mul] at h2
+    omega
+  have hfD : f ∣ x := (Nat.dvd_mul_left f e).trans hd
+  have hrel : 12 * k * x + v * k = 23 * v * f + v * (23 * e) := by
+    calc
+      _ = k * (12 * x + v) := by ring
+      _ = 23 * v * (e + f) := by rw [hx, hk]; ring
+      _ = _ := by ring
+  have hmod : (v * k) % f = (v * (23 * e)) % f := by
+    have hm := congrArg (fun n : ℕ => n % f) hrel
+    have hA : (12 * k * x) % f = 0 := Nat.mod_eq_zero_of_dvd (Dvd.dvd.mul_left hfD _)
+    have hB : (23 * v * f) % f = 0 := Nat.mod_eq_zero_of_dvd (Nat.dvd_mul_left f _)
+    change (12 * k * x + v * k) % f = (23 * v * f + v * (23 * e)) % f at hm
+    rw [Nat.add_mod, Nat.add_mod (23 * v * f), hA, hB] at hm
+    simpa using hm
+  rw [Nat.mod_eq_of_lt (by nlinarith only [hfB] : v * k < f),
+    Nat.mod_eq_of_lt (by nlinarith only [hfB] : v * (23 * e) < f)] at hmod
+  have hkE := Nat.eq_of_mul_eq_mul_left hv hmod
+  have hfe : f = e * (23 * r - 1) := by
+    rw [hkE] at hk
+    have heq : e * (23 * r - 1) + e = r * (23 * e) := by
+      calc
+        _ = e * (23 * r - 1 + 1) := by ring
+        _ = _ := by rw [Nat.sub_add_cancel (by omega : 1 ≤ 23 * r)]; ring
+    omega
+  have he1 : e = 1 := Nat.dvd_one.mp (hc.dvd_of_dvd_mul_left
+    (show e ∣ f * 1 by rw [mul_one, hfe]; exact Nat.dvd_mul_right _ _))
+  rw [he1, one_mul] at hfe
+  obtain ⟨n, hn⟩ := hfD
+  have heq : 12 * n * f = v * f := by
+    have hfx : f + 1 = 23 * r := by omega
+    have hh : 12 * x + v = v * f + v := calc
+      _ = v * (23 * r) := by rw [hx]; ring
+      _ = _ := by rw [← hfx]; ring
+    rw [hn] at hh
+    linear_combination hh
+  have hf0 : 0 < f := he.trans_le hef
+  exact hv12 ⟨n, Nat.eq_of_mul_eq_mul_right hf0 heq.symm⟩
+
+/-- The same offset cannot give a one-divisor ED1 witness when `v` is
+even. The `p`-divisible case uses `v*e = r*k+3`. -/
+theorem no_23_ED1_at_offset {p r x v t : ℕ} (hp : p.Prime)
+    (hv : 0 < v) (hve : Even v) (hr : 100 * v ^ 2 < r)
+    (hx : 12 * x + v = 23 * v * r) (hv12 : ¬ 12 ∣ v)
+    (htr : t * r = 3 * p + v) : ¬ ∃ d : ℕ, d ∣ p * x ∧ r ∣ d + 1 := by
+  rintro ⟨d, hd, hsum⟩
+  obtain ⟨c, e, hcp, hex, hce⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  have hx0 : 0 < x := by
+    by_contra h
+    have h' : x = 0 := by omega
+    have hle := Nat.mul_le_mul_left (23 * v) (show 1 ≤ r by omega)
+    simp [h', mul_one] at hx hle
+    omega
+  have he0 : 0 < e := by
+    by_contra hn
+    have he : e = 0 := by omega
+    simp [he, hx0.ne'] at hex
+  rcases hp.eq_one_or_self_of_dvd c hcp with h | h
+  · rw [h, one_mul] at hce
+    exact no_23_unweighted_at_offset hv hr hx hv12 ⟨1, e, by decide, he0,
+      Nat.coprime_one_left e, by simpa using hex, by simpa [← hce, add_comm] using hsum⟩
+  · rw [h] at hce
+    obtain ⟨l, hl⟩ := hsum
+    have heq : (t * e) * r + 3 = (3 * l) * r + v * e := by
+      have h1 : (t * e) * r = 3 * (p * e) + v * e := by
+        calc
+          _ = (t * r) * e := by ring
+          _ = _ := by rw [htr]; ring
+      rw [hce] at hl
+      nlinarith only [h1, congrArg (3 * ·) hl]
+    have hrem : (v * e) % r = 3 := by
+      have hm := congrArg (fun n : ℕ => n % r) heq
+      change ((t * e) * r + 3) % r = ((3 * l) * r + v * e) % r at hm
+      rw [Nat.add_mod, Nat.add_mod ((3 * l) * r)] at hm
+      simpa only [Nat.mul_mod_left, zero_add, Nat.mod_mod, Nat.mod_eq_of_lt (show 3 < r by
+        nlinarith only [hr, Nat.mul_le_mul hv hv])] using hm.symm
+    let k := v * e / r
+    have hk : v * e = k * r + 3 := by
+      have hdiv := Nat.mod_add_div (v * e) r
+      rw [hrem, Nat.mul_comm r (v * e / r), Nat.add_comm] at hdiv
+      exact hdiv.symm
+    have hk0 : 0 < k := by
+      by_contra hn
+      have hz : k = 0 := Nat.eq_zero_of_not_pos hn
+      have hv2 : 2 ∣ v := even_iff_two_dvd.mp hve
+      have he2 := Nat.mod_eq_zero_of_dvd (Dvd.dvd.mul_right hv2 e)
+      rw [hz, zero_mul, zero_add] at hk
+      omega
+    have hrel : (23 * v ^ 2) * e = 12 * k * x + v * (k + 69) := by
+      calc
+        _ = (23 * v) * (v * e) := by ring
+        _ = k * (23 * v * r) + 69 * v := by rw [hk]; ring
+        _ = _ := by rw [← hx]; ring
+    have hed : e ∣ v * (k + 69) :=
+      (Nat.dvd_add_iff_right (Dvd.dvd.mul_left hex _)).mpr
+        (hrel ▸ Nat.dvd_mul_left e (23 * v ^ 2))
+    have hle := Nat.mul_le_mul_left v (Nat.le_of_dvd (by positivity) hed)
+    have hbig : v ^ 2 * (k + 69) < k * r := by
+      have h1 := Nat.mul_lt_mul_of_pos_left hr hk0
+      have h2 := Nat.mul_le_mul_left (v ^ 2) (show k + 69 ≤ 100 * k by omega)
+      have h3 : v ^ 2 * (100 * k) = k * (100 * v ^ 2) := by ring
+      exact (h2.trans_eq h3).trans_lt h1
+    have hV : v * (v * (k + 69)) = v ^ 2 * (k + 69) := by ring
+    omega
+
+/-- The divisor can be forced above any bound while the constructed
+offset admits neither an unweighted pair nor an ED1 witness. -/
+theorem arbitrarily_large_primes_with_23_weighted_only (B N : ℕ) :
+    ∃ p t r x v : ℕ, p.Prime ∧ N < p ∧ p % 2677114440 = 1 ∧
+      20 < t ∧ t % 23 = 20 ∧ 12 * t ∣ 23 * p + 1 ∧
+      (∀ w : ℕ, 20 < w → w ≤ B → w % 23 = 20 → ¬ 12 * w ∣ 23 * p + 1) ∧
+      0 < r ∧ r < p ∧ 4 * x = p + r ∧ t + 3 = 23 * v ∧ t * r = 3 * p + v ∧
+      (¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e * f ∣ x ∧ r ∣ e + f) ∧
+      (¬ ∃ d : ℕ, d ∣ p * x ∧ r ∣ d + 1) ∧ ES p := by
+  let M := 2677114440
+  let K := M * B.factorial
+  have hK : 0 < K := Nat.mul_pos (by decide) (Nat.factorial_pos B)
+  have hqUnit : IsUnit (43 : ZMod 276) :=
+    (ZMod.isUnit_iff_coprime 43 276).mpr (by decide)
+  obtain ⟨t, hlarge, ht, htMod⟩ := Nat.forall_exists_prime_gt_and_eq_mod hqUnit (max K 43)
+  have htK : K < t := (le_max_left _ _).trans_lt hlarge
+  have ht43 : 43 < t := (le_max_right _ _).trans_lt hlarge
+  have ht276 : t % 276 = 43 := (ZMod.natCast_eq_natCast_iff t 43 276).mp htMod
+  have ht23 : t % 23 = 20 := by omega
+  have hKt : K.Coprime t := (Nat.coprime_of_lt_prime hK htK ht).symm
+  let c := (15 * t - 1) / 23
+  have hc : 23 * c + 1 = 15 * t := by dsimp [c]; omega
+  have hct : c.Coprime t := (Nat.coprime_of_lt_prime (by omega) (by omega) ht).symm
+  let b := Nat.chineseRemainder hKt 1 c
+  have hbK : b.val.Coprime K := by
+    change b.val.gcd K = 1
+    rw [b.prop.1.gcd_eq, Nat.gcd_one_left]
+  have hbt : b.val.Coprime t := by
+    change b.val.gcd t = 1
+    rw [b.prop.2.gcd_eq]
+    exact hct.gcd_eq_one
+  letI : NeZero (K * t) := ⟨(Nat.mul_pos hK ht.pos).ne'⟩
+  have hbUnit : IsUnit (b.val : ZMod (K * t)) :=
+    (ZMod.isUnit_iff_coprime _ _).mpr (hbK.mul_right hbt)
+  let V := (t + 3) / 23
+  obtain ⟨p, hpN, hp, hpMod⟩ :=
+    Nat.forall_exists_prime_gt_and_eq_mod hbUnit (max N (t * (100 * V ^ 2)))
+  have hpm := (ZMod.natCast_eq_natCast_iff p b.val (K * t)).mp hpMod
+  have hpK : p ≡ 1 [MOD K] :=
+    (hpm.of_dvd (Nat.dvd_mul_right K t)).trans b.prop.1
+  have hpt : p ≡ c [MOD t] :=
+    (hpm.of_dvd (Nat.dvd_mul_left t K)).trans b.prop.2
+  have hpM : p % M = 1 := hpK.of_dvd (Nat.dvd_mul_right M B.factorial)
+  have h12K : 12 ∣ K := (show 12 ∣ M by decide).trans (Nat.dvd_mul_right M B.factorial)
+  have h12 : 12 ∣ 23 * p + 1 :=
+    (((hpK.of_dvd h12K).mul_left 23).add_right 1).dvd_iff (by decide) |>.mpr (by decide)
+  have htD : t ∣ 23 * p + 1 := by
+    rw [((hpt.mul_left 23).add_right 1).dvd_iff (dvd_refl t), hc]
+    exact Nat.dvd_mul_left _ _
+  have hd : 12 * t ∣ 23 * p + 1 := (hKt.of_dvd_left h12K).mul_dvd_of_dvd_of_dvd h12 htD
+  obtain ⟨r, a, v, hr, hrp, _, hv, htv, hsum, htr, hr23⟩ :=
+    short_weighted_of_23_divisor hp.one_lt (by omega) ht23 hd
+  let x := 3 * a * v
+  have hx : 4 * x = p + r := by dsimp [x]; rw [← hsum]; ring
+  have hvV : v = V := by dsimp [V]; omega
+  have hvr : 100 * v ^ 2 < r := by
+    apply Nat.lt_of_mul_lt_mul_left (a := t)
+    rw [htr, hvV]
+    have := (le_max_right N (t * (100 * V ^ 2))).trans_lt hpN
+    omega
+  have hxa : 12 * x + v = 23 * v * r := by
+    calc
+      _ = v * (36 * a + 1) := by dsimp [x]; ring
+      _ = v * (23 * r) := by rw [hr23]
+      _ = _ := by ring
+  have hvMod : v % 12 = 2 := by omega
+  have hve : Even v := ⟨v / 2, by omega⟩
+  refine ⟨p, t, r, x, v, hp, (le_max_left _ _).trans_lt hpN, hpM, by omega, ht23, hd, ?_,
+    hr, hrp, hx, htv, htr, no_23_unweighted_at_offset (by omega) hvr hxa (by omega),
+    no_23_ED1_at_offset hp (by omega) hve hvr hxa (by omega) htr,
+    ES_of_23_divisor hp.one_lt (by omega) ht23 hd⟩
+  intro w hw hwB hw23 hwD
+  have hwK : w ∣ K := (Nat.dvd_factorial (by omega) hwB).trans (Nat.dvd_mul_left _ _)
+  have hw1 : w ∣ 23 * (1 : ℕ) + 1 :=
+    (((hpK.of_dvd hwK).mul_left 23).add_right 1).dvd_iff (dvd_refl w) |>.mp
+      ((Nat.dvd_mul_left w 12).trans hwD)
+  have hwle := Nat.le_of_dvd (by decide : 0 < 23 * (1 : ℕ) + 1) hw1
+  omega
+
+/-- Arbitrarily far out in the sieve's class `1`, the least usable divisor
+can exceed any prescribed bound. -/
+theorem arbitrarily_large_primes_with_23_divisor_above (B N : ℕ) :
+    ∃ p t : ℕ, p.Prime ∧ N < p ∧ p % 2677114440 = 1 ∧
+      20 < t ∧ t % 23 = 20 ∧ 12 * t ∣ 23 * p + 1 ∧
+      (∀ w : ℕ, 20 < w → w ≤ B → w % 23 = 20 → ¬ 12 * w ∣ 23 * p + 1) ∧ ES p := by
+  obtain ⟨p, t, r, x, v, hp, hpN, hpM, ht, ht23, hd, hb, _, _, _, _, _, _, _, hes⟩ :=
+    arbitrarily_large_primes_with_23_weighted_only B N
+  exact ⟨p, t, hp, hpN, hpM, ht, ht23, hd, hb, hes⟩
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+theorem remaining_after_mod23_of_one_mod_full_period {p : ℕ}
+    (h : p % 2677114440 = 1) : RemainingAfterMod17And19And23 p := by
+  have hm (m : ℕ) (hm : m ∣ 2677114440) : p % m = 1 % m := by
+    rw [← Nat.mod_mod_of_dvd p hm, h]
+  refine ⟨⟨⟨?_, ?_, ?_⟩, ?_, ?_⟩, ?_, ?_⟩
+  · rw [hm 360360 (by decide)]
+    decide
+  · rw [hm 17 (by decide)]
+    decide
+  · rw [hm 6126120 (by decide)]
+    decide
+  · rw [hm 19 (by decide)]
+    decide
+  · rw [hm 6846840 (by decide)]
+    decide
+  · rw [hm 23 (by decide)]
+    decide
+  · rw [hm 8288280 (by decide)]
+    decide
+
+/-- The constant-term-one special case of simultaneous prime values of
+admissible linear forms. This is a hypothesis, not an axiom of the file. -/
+def PrimeOneLinearForms : Prop :=
+  ∀ slopes : List ℕ, (∀ a ∈ slopes, 0 < a) → ∀ N : ℕ,
+    ∃ n : ℕ, N < n ∧ ∀ a ∈ slopes, Nat.Prime (a * n + 1)
+
+private theorem no_fixed_modulator_pair_of_prime_cofactor {s Q : ℕ}
+    (hs : s % 4 = 3) (hQ : Q.Prime) (hQ1 : Q % s = 1) {u t : ℕ}
+    (hu : u ∣ ((s + 1) / 4) * Q) (ht : t ∣ ((s + 1) / 4) * Q) : ¬ s ∣ u + t := by
+  let k := (s + 1) / 4
+  have hk : 0 < k := by dsimp [k]; omega
+  have hmodel {d : ℕ} (hd : d ∣ k * Q) : ∃ e : ℕ, 0 < e ∧ e ≤ k ∧ d ≡ e [MOD s] := by
+    obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+    have ha0 := Nat.pos_of_dvd_of_pos ha hk
+    have hal := Nat.le_of_dvd hk ha
+    have he : b ≡ 1 [MOD s] := by
+      rcases hQ.eq_one_or_self_of_dvd b hb with h | h
+      · rw [h]
+      · rw [h]
+        exact hQ1.trans (Nat.mod_eq_of_lt (by omega : 1 < s)).symm
+    exact ⟨a, ha0, hal, by simpa only [mul_one] using he.mul_left a⟩
+  obtain ⟨e, he0, hek, he⟩ := hmodel hu
+  obtain ⟨f, hf0, hfk, hf⟩ := hmodel ht
+  intro hd
+  have hdiv : s ∣ e + f := Nat.modEq_zero_iff_dvd.mp
+    ((he.add hf).symm.trans hd.modEq_zero_nat)
+  have hle := Nat.le_of_dvd (show 0 < e + f by omega) hdiv
+  dsimp [k] at *
+  omega
+
+/-- Conditional barrier to using any prescribed finite set of modulators,
+even with an unrestricted search through all divisors at those modulators. -/
+theorem finite_modulator_evasion_of_primeOneLinearForms
+    (hprime : PrimeOneLinearForms) (ss : List ℕ) (hs : ∀ s ∈ ss, s % 4 = 3) (N : ℕ) :
+    ∃ p : ℕ, p.Prime ∧ N < p ∧ p % 2677114440 = 1 ∧ RemainingAfterMod17And19And23 p ∧
+      ∀ s ∈ ss, ¬ ∃ u t : ℕ, u * t ∣ (s * p + 1) / 4 ∧ s ∣ u + t := by
+  let L := (ss.map (· + 1)).prod
+  let M := 2677114440 * L
+  have hL : 0 < L := by
+    dsimp [L]
+    clear hs
+    induction ss with
+    | nil => decide
+    | cons s ss ih =>
+      change 0 < (s + 1) * (ss.map (· + 1)).prod
+      exact Nat.mul_pos (Nat.succ_pos _) ih
+  have hM : 0 < M := by dsimp [M]; positivity
+  let A (s : ℕ) := (M / (s + 1)) * s
+  have hdiv {s : ℕ} (h : s ∈ ss) : s + 1 ∣ M :=
+    (List.dvd_prod (List.mem_map.mpr ⟨s, h, rfl⟩)).trans (Nat.dvd_mul_left L _)
+  have hcoef {s : ℕ} (h : s ∈ ss) : (s + 1) * A s = s * M := by
+    dsimp [A]
+    rw [← mul_assoc, Nat.mul_div_cancel' (hdiv h), mul_comm]
+  have hA {s : ℕ} (h : s ∈ ss) : 0 < A s := by
+    have he := hcoef h
+    have hpos := Nat.mul_pos (show 0 < s from by have := hs s h; omega) hM
+    apply Nat.pos_of_ne_zero
+    intro hz
+    rw [hz, mul_zero] at he
+    exact hpos.ne' he.symm
+  obtain ⟨n, hn, hpn⟩ := hprime (M :: ss.map A) (by
+    intro k hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact hM
+    · obtain ⟨s, hs', rfl⟩ := List.mem_map.mp hk
+      exact hA hs') N
+  let p := M * n + 1
+  have hp : p.Prime := hpn M List.mem_cons_self
+  have hpN : N < p := hn.trans_le (by
+    have hle := Nat.mul_le_mul_right n (show 1 ≤ M from hM)
+    dsimp [p]
+    omega)
+  have hpM : p % 2677114440 = 1 := by
+    have hd : 2677114440 ∣ M * n := ⟨L * n, by dsimp [M]; ring⟩
+    dsimp only [p]
+    rw [Nat.add_mod, Nat.mod_eq_zero_of_dvd hd]
+  refine ⟨p, hp, hpN, hpM, remaining_after_mod23_of_one_mod_full_period hpM, ?_⟩
+  intro s hs' ⟨u, t, hud, hsum⟩
+  let Q := A s * n + 1
+  have hQ : Q.Prime := hpn (A s) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨s, hs', rfl⟩))
+  have hQ1 : Q % s = 1 := by
+    have hs1 : 1 < s := by have := hs s hs'; omega
+    have hd : s ∣ A s * n := ⟨(M / (s + 1)) * n, by dsimp [A]; ring⟩
+    dsimp only [Q]
+    rw [Nat.add_mod, Nat.mod_eq_zero_of_dvd hd, Nat.mod_eq_of_lt hs1, zero_add,
+      Nat.mod_eq_of_lt hs1]
+  have hfac : s * p + 1 = (s + 1) * Q := by
+    have he := hcoef hs'
+    dsimp only [p, Q]
+    calc
+      _ = (s * M) * n + (s + 1) := by ring
+      _ = _ := by rw [← he]; ring
+  have h4 : 4 * ((s + 1) / 4) = s + 1 := by have := hs s hs'; omega
+  have he : (s * p + 1) / 4 = ((s + 1) / 4) * Q := by
+    have he' : s * p + 1 = 4 * (((s + 1) / 4) * Q) := by
+      rw [hfac, ← mul_assoc, h4]
+    rw [he', Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
+  rw [he] at hud
+  exact no_fixed_modulator_pair_of_prime_cofactor (hs s hs') hQ hQ1
+    ((Nat.dvd_mul_right u t).trans hud) ((Nat.dvd_mul_left t u).trans hud) hsum
+
+/-- Factor a shifted input, then test a single square for each factorization. -/
+def ShiftedSquareWitness (p : ℕ) : Prop :=
+  ∃ j a v s b : ℕ, 0 < j ∧ 0 < a ∧ Squarefree a ∧ 1 < v ∧ s % 4 = 3 ∧
+    0 < b ∧ p + j = a * v ^ 2 * s ∧ j * s = a * b ^ 2 + 1
+
+private theorem shifted_square_parity_grid :
+    ∀ a x b : Fin 4, a.val ≠ 0 →
+      (a.val * x.val ^ 2) % 4 = (a.val * b.val ^ 2) % 4 →
+      x.val % 2 = b.val % 2 := by decide
+
+private theorem shifted_square_pair {p j a v s b : ℕ}
+    (hp4 : p % 4 = 1) (hsf : Squarefree a) (hs : s % 4 = 3)
+    (hb : 0 < b) (hfac : p + j = a * v ^ 2 * s) (hsq : j * s = a * b ^ 2 + 1) :
+    ∃ u t : ℕ, 0 < u ∧ u < t ∧ s * v = u + t ∧ 4 * a * u * t = p * s + 1 := by
+  let x := s * v
+  have he : a * x ^ 2 = (p * s + 1) + a * b ^ 2 := calc
+    _ = (a * v ^ 2 * s) * s := by dsimp [x]; ring
+    _ = p * s + j * s := by rw [← hfac, Nat.add_mul]
+    _ = _ := by rw [hsq]; ring
+  have hlt : b < x := by
+    by_contra hn
+    have hle := Nat.mul_le_mul_left a (Nat.pow_le_pow_left (Nat.le_of_not_gt hn) 2)
+    omega
+  have ha4 : a % 4 ≠ 0 := by
+    intro haz
+    have hu := hsf 2 (show 2 * 2 ∣ a from Nat.dvd_of_mod_eq_zero haz)
+    exact (by decide : ¬ IsUnit (2 : ℕ)) hu
+  have hps : (p * s + 1) % 4 = 0 := by
+    rw [Nat.add_mod, Nat.mul_mod p s 4, hp4, hs]
+  have hm : a * x ^ 2 ≡ a * b ^ 2 [MOD 4] := by
+    rw [he]
+    simpa only [zero_add] using
+      (show p * s + 1 ≡ 0 [MOD 4] from hps).add_right (a * b ^ 2)
+  have hxm := (Nat.mod_modEq a 4).mul ((Nat.mod_modEq x 4).pow 2)
+  have hbm := (Nat.mod_modEq a 4).mul ((Nat.mod_modEq b 4).pow 2)
+  have hpar := shifted_square_parity_grid
+    ⟨a % 4, Nat.mod_lt _ (by decide)⟩ ⟨x % 4, Nat.mod_lt _ (by decide)⟩
+    ⟨b % 4, Nat.mod_lt _ (by decide)⟩ ha4 (hxm.trans (hm.trans hbm.symm))
+  change (x % 4) % 2 = (b % 4) % 2 at hpar
+  rw [Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 4), Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 4)] at hpar
+  let u := (x - b) / 2
+  let t := u + b
+  have hsum : x = u + t := by dsimp [u, t]; omega
+  have hprod : a * x ^ 2 = 4 * a * u * t + a * b ^ 2 := by
+    rw [hsum]
+    dsimp only [t]
+    ring
+  exact ⟨u, t, by dsimp [u]; omega, by dsimp [t]; omega, hsum, by omega⟩
+
+theorem ES_of_shiftedSquareWitness {p : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
+    (h : ShiftedSquareWitness p) : ES p := by
+  obtain ⟨j, a, v, s, b, _, ha, hsf, hv, hs, hb, hfac, hsq⟩ := h
+  obtain ⟨u, t, hu, hut, hsum, hprod⟩ := shifted_square_pair hp4 hsf hs hb hfac hsq
+  refine (ES_iff_factor_template hp hp4).mpr
+    ⟨a, u, v, t, ha, hu, by omega, by omega, Or.inr ?_⟩
+  rw [hprod, Nat.add_sub_cancel]
+  calc
+    p * s * v = p * (s * v) := by ring
+    _ = p * (t + u) := by rw [hsum, add_comm u t]
+
+private theorem shiftedSquareWitness_of_modulator {p a u t v s : ℕ}
+    (ha : 0 < a) (hut : u < t) (hv : 1 < v) (hs : s % 4 = 3)
+    (hsum : s * v = u + t) (hprod : 4 * a * u * t = p * s + 1) :
+    ShiftedSquareWitness p := by
+  let b := t - u
+  have hb : 0 < b := by dsimp [b]; omega
+  have ht : t = u + b := by dsimp [b]; omega
+  have he : (a * v ^ 2 * s) * s = p * s + (a * b ^ 2 + 1) := calc
+    _ = a * (s * v) ^ 2 := by ring
+    _ = 4 * a * u * t + a * b ^ 2 := by rw [hsum, ht]; ring
+    _ = _ := by rw [hprod]; ring
+  have hlt : p < a * v ^ 2 * s := Nat.lt_of_mul_lt_mul_right (a := s) (by omega)
+  let j := a * v ^ 2 * s - p
+  have hj : 0 < j := Nat.sub_pos_of_lt hlt
+  have hfac : p + j = a * v ^ 2 * s := by dsimp [j]; omega
+  have hsq : j * s = a * b ^ 2 + 1 := by rw [← hfac, Nat.add_mul] at he; omega
+  obtain ⟨c, k, hc, hk, hak, hsf⟩ := Nat.sq_mul_squarefree_of_pos ha
+  have hkv : 1 < k * v := hv.trans_le (by
+    simpa only [one_mul] using Nat.mul_le_mul_right v (show 1 ≤ k from hk))
+  refine ⟨j, c, k * v, s, k * b, hj, hc, hsf, hkv, hs, Nat.mul_pos hk hb, ?_, ?_⟩
+  · rw [hfac, ← hak]
+    ring
+  · rw [hsq, ← hak]
+    ring
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 0 in
+private theorem shifted_square_even_small_grid :
+    ∀ a v s b : Fin 8, s.val % 4 = 3 →
+      (((a.val * v.val ^ 2 * s.val) % 8 = 3 ∧
+        (2 * s.val) % 8 = (a.val * b.val ^ 2 + 1) % 8) ∨
+       ((a.val * v.val ^ 2 * s.val) % 8 = 7 ∧
+        (6 * s.val) % 8 = (a.val * b.val ^ 2 + 1) % 8)) →
+      s.val = 7 := by decide
+
+private theorem shifted_square_mod_three_grid :
+    ∀ a v s b : Fin 3,
+      (a.val * v.val ^ 2 * s.val) % 3 = 1 →
+      (a.val * b.val ^ 2 + 1) % 3 = 0 → s.val = 2 := by decide
+
+/-- For these shifts the square test forces an exact pair at `k = j`. -/
+theorem rigidPrime_excludes_small_shifted_squares {p j a v s b : ℕ}
+    (hp : RigidPrime p) (hj : j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 6)
+    (hs : s % 4 = 3) (hfac : p + j = a * v ^ 2 * s) (hsq : j * s = a * b ^ 2 + 1) :
+    False := by
+  have hp24 : p % 24 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have hf (m : ℕ) :
+      a % m * (v % m) ^ 2 * (s % m) ≡ p + j [MOD m] := by
+    rw [hfac]
+    exact ((Nat.mod_modEq a m).mul ((Nat.mod_modEq v m).pow 2)).mul (Nat.mod_modEq s m)
+  have hb (m : ℕ) : j * (s % m) ≡ a % m * (b % m) ^ 2 + 1 [MOD m] := calc
+    _ ≡ j * s [MOD m] := (Nat.mod_modEq s m).mul_left j
+    _ = _ := hsq
+    _ ≡ _ [MOD m] := (((Nat.mod_modEq a m).mul ((Nat.mod_modEq b m).pow 2)).add_right 1).symm
+  have hs8 (h : j = 2 ∨ j = 6) : s % 8 = 7 := by
+    have hm4 : (s % 8) % 4 = 3 := by rwa [Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 8)]
+    refine shifted_square_even_small_grid
+      ⟨a % 8, Nat.mod_lt _ (by decide)⟩ ⟨v % 8, Nat.mod_lt _ (by decide)⟩
+      ⟨s % 8, Nat.mod_lt _ (by decide)⟩ ⟨b % 8, Nat.mod_lt _ (by decide)⟩ hm4 ?_
+    rcases h with h | h
+    · have hpj : p + j ≡ 3 [MOD 8] := by change (p + j) % 8 = 3; omega
+      exact Or.inl ⟨(hf 8).trans hpj, by simpa only [h] using hb 8⟩
+    · have hpj : p + j ≡ 7 [MOD 8] := by change (p + j) % 8 = 7; omega
+      exact Or.inr ⟨(hf 8).trans hpj, by simpa only [h] using hb 8⟩
+  have hs3 (h : j = 3 ∨ j = 6) : s % 3 = 2 := by
+    have hpj : p + j ≡ 1 [MOD 3] := by change (p + j) % 3 = 1; omega
+    have hjs : j * (s % 3) ≡ 0 [MOD 3] := by
+      change (j * (s % 3)) % 3 = 0
+      rcases h with rfl | rfl <;> omega
+    refine shifted_square_mod_three_grid
+      ⟨a % 3, Nat.mod_lt _ (by decide)⟩ ⟨v % 3, Nat.mod_lt _ (by decide)⟩
+      ⟨s % 3, Nat.mod_lt _ (by decide)⟩ ⟨b % 3, Nat.mod_lt _ (by decide)⟩
+      ((hf 3).trans hpj) ((hb 3).symm.trans hjs)
+  have hdiv : 4 * j ∣ s + 1 := by
+    rcases hj with rfl | h | h | h
+    · omega
+    · have := hs8 (Or.inl h)
+      rw [h]
+      omega
+    · have := hs3 (Or.inl h)
+      rw [h]
+      omega
+    · have := hs8 (Or.inr h)
+      have := hs3 (Or.inr h)
+      rw [h]
+      omega
+  let e := a * v ^ 2
+  have he : 0 < e := by
+    apply Nat.pos_of_ne_zero
+    intro he
+    change p + j = e * s at hfac
+    simp [he, hp.1.ne_zero] at hfac
+  have heD : e ∣ p + j := ⟨s, hfac⟩
+  have hquot : (p + j) / e = s := by
+    change p + j = e * s at hfac
+    rw [hfac, Nat.mul_div_cancel_left _ he]
+  have her : e % 4 = (3 + 4 - j % 4) % 4 := by
+    change p + j = e * s at hfac
+    have hem := congrArg (fun n : ℕ => n % 4) hfac
+    change (p + j) % 4 = (e * s) % 4 at hem
+    rw [Nat.add_mod, Nat.mul_mod e s 4, show p % 4 = 1 by omega, hs] at hem
+    omega
+  refine hp.2.2.2.2.2 j e (by omega) he heD her (by simpa [hquot]) ?_
+  rw [hquot]
+  exact Nat.mod_eq_zero_of_dvd (Dvd.dvd.mul_left hdiv e)
+
 /-- One side of a short weighted witness is bounded by a quadratic in `p`.
 If the cofactor is not already small, compare `u` with `v` in `r*s`. -/
 theorem weighted_short_side {p a u v r s : ℕ} (ha : 0 < a) (hu : 0 < u)
@@ -7656,6 +12308,113 @@ theorem weighted_short_coefficient_prime {p a u v r s : ℕ}
     Nat.modEq_zero_iff_dvd.mp ((quadratic_shift_modEq p r _).symm.trans hh.modEq_zero_nat)
   obtain ⟨q, hqp, hqa, hqc, _⟩ := weighted_quadratic_nonresidue_bound hp hp8 ha hv hr hrp hq hm
   exact ⟨q, hqp, hqa, hqc⟩
+
+private theorem rigid_nonresidue_prime_ge_eleven {p q : ℕ} (hp : RigidPrime p)
+    (hq : q.Prime) (hqc : jacobiSym (p : ℤ) q = -1) : 11 ≤ q := by
+  by_contra h
+  have hq' : q = 2 ∨ q = 3 ∨ q = 5 ∨ q = 7 := by
+    have hb : q < 11 := Nat.lt_of_not_ge h
+    interval_cases q <;> norm_num at hq ⊢
+  have h2 : (p : ℤ) % 2 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have h3 : (p : ℤ) % 3 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have h5 : (p : ℤ) % 5 = 1 ∨ (p : ℤ) % 5 = 4 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have h7 : (p : ℤ) % 7 = 1 ∨ (p : ℤ) % 7 = 2 ∨ (p : ℤ) % 7 = 4 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  rcases hq' with rfl | rfl | rfl | rfl
+  · rw [jacobiSym.mod_left' (show (p : ℤ) % 2 = 1 % 2 by omega), jacobiSym.one_left] at hqc
+    norm_num at hqc
+  · rw [jacobiSym.mod_left' (show (p : ℤ) % 3 = 1 % 3 by omega), jacobiSym.one_left] at hqc
+    norm_num at hqc
+  · rcases h5 with h | h
+    · rw [jacobiSym.mod_left' (show (p : ℤ) % 5 = 1 % 5 by omega), jacobiSym.one_left] at hqc
+      norm_num at hqc
+    · rw [jacobiSym.mod_left' (show (p : ℤ) % 5 = 4 % 5 by omega)] at hqc
+      norm_num at hqc
+  · rcases h7 with h | h | h
+    · rw [jacobiSym.mod_left' (show (p : ℤ) % 7 = 1 % 7 by omega), jacobiSym.one_left] at hqc
+      norm_num at hqc
+    · rw [jacobiSym.mod_left' (show (p : ℤ) % 7 = 2 % 7 by omega)] at hqc
+      norm_num at hqc
+    · rw [jacobiSym.mod_left' (show (p : ℤ) % 7 = 4 % 7 by omega)] at hqc
+      norm_num at hqc
+
+/-- ED1 failure and the character restriction jointly improve the
+modulator bound by a factor of 44. -/
+theorem rigid_weighted_modulator_cap {p a u t v s : ℕ} (hp : RigidPrime p)
+    (ha : 0 < a) (hv : 0 < v) (hut : u ≤ t) (hs : 1 < s)
+    (hA : 4 * a * u * t = p * s + 1) (hS : s * v = u + t) :
+    132 * s ≤ p ^ 2 + 44 := by
+  have hp8 : p % 8 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  have hp4 : p % 4 = 1 := by omega
+  obtain ⟨r, hr4, hrp, hR, hrs, hcap⟩ :=
+    weighted_modulator_coordinates_and_cap hp4 hut hs hA hS
+  have hv2 : 2 ≤ v := by
+    by_contra h
+    have hv1 : v = 1 := by omega
+    have hx : (p + r) / 4 = a * u := by
+      have hRe : p + r = 4 * (a * u) := by rw [← hR, hv1]; ring
+      rw [hRe, Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
+    have he : p * u + 1 + r * u = r * s := by
+      calc
+        _ = (p + r) * u + 1 := by ring
+        _ = 4 * a * u ^ 2 + 1 := by rw [← hR, hv1, mul_one]; ring
+        _ = _ := hrs.symm
+    apply hp.2.2.2.2.1 r (p * u) hr4
+    · rw [hx]
+      exact Nat.mul_dvd_mul_left p (Nat.dvd_mul_left u a)
+    · exact (Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)).mpr ⟨s, he⟩
+  obtain ⟨q, hq, hqa, hqc⟩ :=
+    weighted_short_coefficient_prime hp.1 hp8 ha hv (by omega) hrp hR hrs
+  have ha11 := (rigid_nonresidue_prime_ge_eleven hp hq hqc).trans (Nat.le_of_dvd ha hqa)
+  have hv4 := Nat.pow_le_pow_left hv2 2
+  have h44 : 44 ≤ a * v ^ 2 := Nat.mul_le_mul ha11 hv4
+  have hh := (Nat.mul_le_mul_right (3 * s - 1) h44).trans hcap
+  omega
+
+theorem rigid_adaptivePellWitness_iff_tight_modulator_window {p : ℕ} (hp : RigidPrime p) :
+    AdaptivePellWitness p ↔
+      ∃ s k : ℕ, AdaptivePellGcdCandidate p s k ∧ 132 * (s * k ^ 2) ≤ p ^ 2 + 44 := by
+  have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  rw [adaptivePellWitness_iff_gcdCandidate hp4]
+  constructor
+  · rintro ⟨s, k, h⟩
+    refine ⟨s, k, h, ?_⟩
+    obtain ⟨hs4, hk1, hkodd, _, _, _, _, _, _, _, u, t, hu, _, hd, hsum⟩ := h
+    let S := s * k ^ 2
+    have hS0 : 1 < S := by
+      have hle := Nat.mul_le_mul_left s (show 1 ≤ k ^ 2 from
+        Nat.succ_le_of_lt (Nat.pow_pos (by omega)))
+      dsimp [S]
+      rw [mul_one] at hle
+      omega
+    have hS4 : S % 4 = 3 := by
+      have ho : k % 2 = 1 := Nat.odd_iff.mp hkodd
+      have hk4 : k ^ 2 % 4 = 1 := by
+        have hmod := Nat.mod_mod_of_dvd k (by decide : 2 ∣ 4)
+        have hlt := Nat.mod_lt k (by decide : 0 < 4)
+        have hk' : k % 4 = 1 ∨ k % 4 = 3 := by omega
+        rw [pow_two, Nat.mul_mod k k 4]
+        rcases hk' with he | he <;> rw [he]
+      dsimp [S]
+      rw [Nat.mul_mod s (k ^ 2) 4, hs4, hk4]
+    have hn : 4 * ((p * S + 1) / 4) = p * S + 1 := by
+      have hm : (p * S + 1) % 4 = 0 := by rw [Nat.add_mod, Nat.mul_mod p S 4, hp4, hS4]
+      omega
+    obtain ⟨a, ha⟩ := hd
+    obtain ⟨v, hv⟩ := hsum
+    have hA : 4 * a * u * t = p * S + 1 := by rw [← hn, ha]; ring
+    have ha0 : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at hA)
+    have hv0 : 0 < v := Nat.pos_of_ne_zero (fun e => by simp [e, hu.ne'] at hv)
+    rcases le_total u t with he | he
+    · exact rigid_weighted_modulator_cap hp ha0 hv0 he hS0 hA hv.symm
+    · exact rigid_weighted_modulator_cap hp ha0 hv0 he hS0
+        (by simpa only [mul_assoc, mul_comm t u] using hA)
+        (by simpa only [add_comm u t] using hv.symm)
+  · rintro ⟨s, k, h, _⟩
+    exact ⟨s, k, h⟩
 
 /-- Near the upper endpoint `r=p`, the gap controls the product of the
 coefficient and cofactor. The new parameter is the positive difference
@@ -7724,6 +12483,49 @@ theorem weighted_upper_offset_gap {p r a u v : ℕ}
     _ = k * (3 * a * (2 * u + w)) := by rw [he]; ring
     _ ≤ k * (5 * D) := Nat.mul_le_mul_left k hle
     _ = D * (5 * k) := by ring
+
+/-- Writing `k = (p-r)/2`, the short offset divides `k^2+a*v^2`. The
+linear gap bound then gives a square-root separation from `p`. -/
+theorem weighted_upper_offset_quadratic_gap {p r a u v : ℕ}
+    (ha : 0 < a) (hu : 2 ≤ u) (hv : 0 < v) (hr : 0 < r) (hrp : r < p)
+    (hx : 4 * a * u * v = p + r) (hd : r ∣ p * u + v) :
+    r ≤ 4 * ((p - r) / 2) ^ 2 ∧
+      9 * a * r ≤ (9 * a + 25) * ((p - r) / 2) ^ 2 := by
+  let k := (p - r) / 2
+  have h2 : (p + r) % 2 = 0 :=
+    Nat.mod_eq_zero_of_dvd ⟨2 * a * u * v, by rw [← hx]; ring⟩
+  have hp : p = r + 2 * k := by dsimp [k]; omega
+  have hrk : r + k = 2 * a * u * v := by
+    apply Nat.eq_of_mul_eq_mul_left (by decide : 0 < 2)
+    calc
+      _ = p + r := by rw [hp]; ring
+      _ = _ := by rw [← hx]; ring
+  have hdk : r ∣ 2 * k * u + v := by
+    rw [hp, Nat.add_mul, Nat.add_assoc] at hd
+    exact (Nat.dvd_add_iff_right (Nat.dvd_mul_right r u)).mpr hd
+  have hmul : a * v * (2 * k * u + v) = r * k + (k ^ 2 + a * v ^ 2) := by
+    calc
+      _ = k * (2 * a * u * v) + a * v ^ 2 := by ring
+      _ = _ := by rw [← hrk]; ring
+  have hd' : r ∣ k ^ 2 + a * v ^ 2 :=
+    (Nat.dvd_add_iff_right (Nat.dvd_mul_right r k)).mpr (hmul ▸ Dvd.dvd.mul_left hdk _)
+  have hle : r ≤ k ^ 2 + a * v ^ 2 := Nat.le_of_dvd (by positivity) hd'
+  have hg : 3 * a * v ≤ 5 * k := weighted_upper_offset_gap ha hu hv hr hrp hx hd
+  have hsq : (3 * a * v) ^ 2 ≤ (5 * k) ^ 2 := by
+    rw [pow_two, pow_two]
+    exact Nat.mul_le_mul hg hg
+  have hcoef : 9 * a * r ≤ (9 * a + 25) * k ^ 2 := by
+    calc
+      _ ≤ (9 * a) * (k ^ 2 + a * v ^ 2) := Nat.mul_le_mul_left _ hle
+      _ = (9 * a) * k ^ 2 + (3 * a * v) ^ 2 := by ring
+      _ ≤ (9 * a) * k ^ 2 + (5 * k) ^ 2 := Nat.add_le_add_left hsq _
+      _ = _ := by ring
+  refine ⟨?_, hcoef⟩
+  refine Nat.le_of_mul_le_mul_left ?_ (show 0 < 9 * a by positivity)
+  calc
+    (9 * a) * r ≤ (9 * a + 25) * k ^ 2 := hcoef
+    _ ≤ (9 * a * 4) * k ^ 2 := Nat.mul_le_mul_right _ (by omega)
+    _ = (9 * a) * (4 * k ^ 2) := by ring
 
 /-- Any fixed terminal interval of offsets misses the proper weighted
 branch for arbitrarily large primes in the hard class `1 mod 840`. -/
@@ -7799,13 +12601,98 @@ theorem weighted_short_no_square_predecessor {p a u t v r s b : ℕ}
   rw [Nat.cast_pow, jacobiSym.pow_left] at he
   nlinarith only [he, sq_nonneg (jacobiSym (b : ℤ) q)]
 
-/-- The proper weighted witness, normalized at its short offset and with
-at least one of its three sides subject to the quadratic bound. -/
+/-- The predecessor obstruction depends on the rational square class
+of `s+1`, not on which of `p-1` and `s+1` divides the other. -/
+theorem weighted_coefficient_prime_no_predecessor_square_product {p a u t s q : ℕ}
+    (hp : 0 < p) (hq : q.Prime) (hqa : q ∣ a) (hqc : jacobiSym (p : ℤ) q = -1)
+    (hprod : 4 * a * u * t = p * s + 1) :
+    ¬ IsSquare ((p - 1) * (s + 1)) := by
+  letI : Fact q.Prime := ⟨hq⟩
+  have hn : ¬ IsSquare (p : ZMod q) := (legendreSym.eq_neg_one_iff' q).mp
+    ((jacobiSym.legendreSym.to_jacobiSym q p).trans hqc)
+  have hd : q ∣ p * s + 1 := by
+    rw [← hprod]
+    exact Dvd.dvd.mul_right (Dvd.dvd.mul_right (Dvd.dvd.mul_left hqa 4) u) t
+  have hmod := (ZMod.natCast_zmod_eq_zero_iff_dvd (p * s + 1) q).mpr hd
+  push_cast at hmod
+  have hs0 : (s : ZMod q) + 1 ≠ 0 := by
+    intro h
+    have hh : (p : ZMod q) = 1 := by linear_combination (p : ZMod q) * h - hmod
+    exact hn ⟨1, by rw [hh, one_mul]⟩
+  rintro ⟨b, hb⟩
+  have he := congrArg (fun n : ℕ => (n : ZMod q)) hb
+  push_cast [show 1 ≤ p from hp] at he
+  have hnorm : (p : ZMod q) * ((s : ZMod q) + 1) ^ 2 = (b : ZMod q) ^ 2 := by
+    linear_combination ((s : ZMod q) + 1) * hmod + he
+  apply hn
+  refine ⟨(b : ZMod q) / ((s : ZMod q) + 1), ?_⟩
+  rw [← pow_two, div_pow, eq_div_iff (pow_ne_zero 2 hs0)]
+  exact hnorm
+
+theorem weighted_modulator_no_predecessor_square_product {p a u t v s : ℕ}
+    (hp : p.Prime) (hp8 : p % 8 = 1) (ha : 0 < a) (hv : 0 < v)
+    (hut : u ≤ t) (hs : 1 < s)
+    (hA : 4 * a * u * t = p * s + 1) (hS : s * v = u + t) :
+    ¬ IsSquare ((p - 1) * (s + 1)) := by
+  obtain ⟨r, hr4, hrp, hx, hrs, _⟩ :=
+    weighted_modulator_coordinates_and_cap (by omega) hut hs hA hS
+  obtain ⟨q, hq, hqa, hqc⟩ :=
+    weighted_short_coefficient_prime hp hp8 ha hv (by omega) hrp hx hrs
+  exact weighted_coefficient_prime_no_predecessor_square_product hp.pos hq hqa hqc hA
+
+theorem adaptivePellWitness_iff_gcdCandidate_off_predecessor_square {p : ℕ}
+    (hp : p.Prime) (hp8 : p % 8 = 1) :
+    AdaptivePellWitness p ↔ ∃ s k : ℕ, AdaptivePellGcdCandidate p s k ∧
+      ¬ IsSquare ((p - 1) * (s * k ^ 2 + 1)) := by
+  have hp4 : p % 4 = 1 := by omega
+  rw [adaptivePellWitness_iff_gcdCandidate hp4]
+  constructor
+  · rintro ⟨s, k, h⟩
+    refine ⟨s, k, h, ?_⟩
+    obtain ⟨hs4, hk1, hkodd, _, _, _, _, _, _, _, u, t, hu, ht, hd, hsum⟩ := h
+    let S := s * k ^ 2
+    have hs0 : 1 < S := by
+      have hk0 : (1 : ℕ) ≤ k ^ 2 := Nat.succ_le_of_lt (Nat.pow_pos (by omega))
+      have he := Nat.mul_le_mul_left s hk0
+      dsimp [S]
+      rw [mul_one] at he
+      omega
+    have hS4 : S % 4 = 3 := by
+      have ho : k % 2 = 1 := Nat.odd_iff.mp hkodd
+      have hk4 : k ^ 2 % 4 = 1 := by
+        have hm := Nat.mod_mod_of_dvd k (by decide : 2 ∣ 4)
+        have hlt := Nat.mod_lt k (by decide : 0 < 4)
+        have he : k % 4 = 1 ∨ k % 4 = 3 := by omega
+        rw [pow_two, Nat.mul_mod k k 4]
+        rcases he with he | he <;> rw [he]
+      dsimp [S]
+      rw [Nat.mul_mod s (k ^ 2) 4, hs4, hk4]
+    have hn : 4 * ((p * S + 1) / 4) = p * S + 1 := by
+      have hm : (p * S + 1) % 4 = 0 := by rw [Nat.add_mod, Nat.mul_mod p S 4, hp4, hS4]
+      omega
+    obtain ⟨a, ha⟩ := hd
+    obtain ⟨v, hv⟩ := hsum
+    have hA : 4 * a * u * t = p * S + 1 := by rw [← hn, ha]; ring
+    have ha0 : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at hA)
+    have hv0 : 0 < v := Nat.pos_of_ne_zero (fun e => by simp [e, hu.ne'] at hv)
+    rcases le_total u t with he | he
+    · exact weighted_modulator_no_predecessor_square_product hp hp8 ha0 hv0 he hs0 hA hv.symm
+    · exact weighted_modulator_no_predecessor_square_product hp hp8 ha0 hv0 he hs0
+        (by simpa only [mul_assoc, mul_comm t u] using hA)
+        (by simpa only [add_comm u t] using hv.symm)
+  · rintro ⟨s, k, h, _⟩
+    exact ⟨s, k, h⟩
+
+/-- The proper weighted witness with a short-side bound and a gap from
+the endpoint `r=p`. -/
 def ShortSideWeightedModulator (p : ℕ) : Prop :=
   ∃ a u t v s r : ℕ, 0 < a ∧ 1 < u ∧ u < t ∧ 1 < v ∧ 11 ≤ s ∧ s % 4 = 3 ∧
     s ≠ 15 ∧ 0 < r ∧ r < p ∧ 4 * a * u * t = p * s + 1 ∧ s * v = u + t ∧
     4 * a * u * v = p + r ∧ r * s = 4 * a * u ^ 2 + 1 ∧ Nat.Coprime u v ∧
-    (2 * a * v ^ 2 < p ∨ r * (r - 1) < p ∨ s * (s - 1) < p)
+    (2 * a * v ^ 2 < p ∨ r * (r - 1) < p ∨ s * (s - 1) < p) ∧
+    r ≤ 4 * ((p - r) / 2) ^ 2 ∧
+    9 * a * r ≤ (9 * a + 25) * ((p - r) / 2) ^ 2 ∧
+    (∀ d : ℕ, d ∣ p * u + v → ¬ 4 * u * v ∣ d + 1)
 
 theorem shortSideWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
     (hED : ¬ ED2Witness p) (hUO : ¬ WeightedUOne p) (hES : ES p) :
@@ -7867,8 +12754,19 @@ theorem shortSideWeightedModulator_of_rigid_ES {p : ℕ} (hp : RigidPrime p)
     have hlt' := Nat.mul_lt_mul_of_pos_right hrp hs0
     have he : (4 * a * u) * u = 4 * a * u ^ 2 := by ring
     omega
+  have he : p * u + v + r * u = r * (s * v) := by
+    calc
+      _ = (4 * a * u * v) * u + v := by rw [hxa]; ring
+      _ = (4 * a * u ^ 2 + 1) * v := by ring
+      _ = _ := by rw [← hrs]; ring
+  have hdiv : r ∣ p * u + v :=
+    (Nat.dvd_add_iff_left (Nat.dvd_mul_right r u)).mpr ⟨s * v, he⟩
+  obtain ⟨hgap, hquad⟩ := weighted_upper_offset_quadratic_gap ha hu1 hv hr hrp hxa hdiv
   exact ⟨a, u, t, v, s, r, ha, hu1, hut, hv1, by omega, hs4, by omega,
-    hr, hrp, hA, hS, hxa, hrs, huv, weighted_short_side ha hu hs0 hrp hxa hrs⟩
+    hr, hrp, hA, hS, hxa, hrs, huv, weighted_short_side ha hu hs0 hrp hxa hrs,
+    hgap, hquad,
+    fun d hd hm => hED (ED2Witness_of_dual_factors hv hu
+      (by simpa only [mul_assoc, mul_comm v u] using hm) hd)⟩
 
 theorem properWeightedModulator_of_shortSide {p : ℕ} (h : ShortSideWeightedModulator p) :
     ProperWeightedModulator p := by
@@ -8048,6 +12946,961 @@ theorem erdos_242_iff_rigid_remaining_irredundant_quadratic :
     fun h p hp hm hge he hu =>
       (canonical_weighted_iff_irredundant hp.1).mpr (h p hp hm hge he hu)⟩
 
+theorem erdos_242_iff_rigid_remaining_shifted_square :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        ShiftedSquareWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_restricted_unit_side]
+  constructor
+  · intro h p hp hm hge he hu
+    obtain ⟨a, u, t, v, s, r, ha, _, hut, hv, _, hs, _, _, _, hprod, hsum, _⟩ :=
+      h p hp hm hge he hu
+    exact shiftedSquareWitness_of_modulator ha hut hv hs hsum hprod
+  · intro h p hp hm hge he hu
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    have hED : ¬ ED2Witness p := fun hd => he ((ed2_iff_small_side hp.1 hp4).mp hd)
+    have hUO : ¬ WeightedUOne p :=
+      fun hw => hu ((weightedUOne_iff_restricted_of_not_ED2 hp.1 hp4 hED).mp hw)
+    exact shortSideWeightedModulator_of_rigid_ES hp hED hUO
+      (ES_of_shiftedSquareWitness hp.1 hp4 (h p hp hm hge he hu))
+
+/-- The verified modulator-23 constructions can be discharged before
+asking for a shifted-square witness on the remaining primes. -/
+theorem erdos_242_iff_rigid_remaining_after_23_factors :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        ¬ (∃ t : ℕ, 20 < t ∧ t % 23 = 20 ∧ 12 * t ∣ 23 * p + 1) →
+        ¬ SignedFactors23 p → ¬ BaseSignedFactors23 p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19_and23]
+  constructor
+  · intro h p hp hm hge _ _ _ _ _
+    exact h p hp hm hge
+  · intro h p hp hm hge
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    by_cases hED : SmallOffsetED2 p ∨ SmallDualED2 p
+    · exact ES_of_ED2Witness hp.1.pos ((ed2_iff_small_side hp.1 hp4).mpr hED)
+    have he : ¬ ED2Witness p := fun h => hED ((ed2_iff_small_side hp.1 hp4).mp h)
+    by_cases hU : RestrictedWeightedUOne p
+    · exact ES_of_weightedUOne hp.1 hp4
+        ((weightedUOne_iff_restricted_of_not_ED2 hp.1 hp4 he).mpr hU)
+    by_cases hd : ∃ t : ℕ, 20 < t ∧ t % 23 = 20 ∧ 12 * t ∣ 23 * p + 1
+    · obtain ⟨t, h20, h23, ht⟩ := hd
+      exact ES_of_23_divisor hp.1.one_lt h20 h23 ht
+    by_cases hs : SignedFactors23 p
+    · exact ES_of_signedFactors23 hp.1 hp4 hs
+    by_cases hb : BaseSignedFactors23 p
+    · exact ES_of_baseSignedFactors23 hp.1 hp4 hb
+    exact h p hp hm hge hED hU hd hs hb
+
+/-- Replace the modulator-23 tests by the exact obstruction on their
+shared quotient. The universal residual existence statement remains open. -/
+theorem erdos_242_iff_rigid_remaining_modulator23_obstruction :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        Modulator23Obstruction ((23 * p + 1) / 24) → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_after_23_factors]
+  constructor
+  · intro h p hp hs hge he hu ho
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    by_cases hd : ∃ t : ℕ, 20 < t ∧ t % 23 = 20 ∧ 12 * t ∣ 23 * p + 1
+    · obtain ⟨t, h20, h23, ht⟩ := hd
+      exact ES_of_23_divisor hp.1.one_lt h20 h23 ht
+    by_cases hS : SignedFactors23 p
+    · exact ES_of_signedFactors23 hp.1 hp4 hS
+    by_cases hb : BaseSignedFactors23 p
+    · exact ES_of_baseSignedFactors23 hp.1 hp4 hb
+    exact h p hp hs hge he hu hd hS hb
+  · intro h p hp hs hge he hu _ _ hb
+    have hp24 : p % 24 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+    have hq : 24 * ((23 * p + 1) / 24) = 23 * p + 1 := by omega
+    exact h p hp hs hge he hu (modulator23_obstruction_of_no_base hq hb)
+
+/-- The Pell transfers discharge some of the exact modulator-23
+obstructions before the residual existence step. -/
+theorem erdos_242_iff_rigid_remaining_after_pell_transfer :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        Modulator23Obstruction ((23 * p + 1) / 24) → ¬ PellModulator23Witness p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_modulator23_obstruction]
+  constructor
+  · intro h p hp hs hge he hu ho _
+    exact h p hp hs hge he hu ho
+  · intro h p hp hs hge he hu ho
+    by_cases hw : PellModulator23Witness p
+    · have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+      exact ES_of_pellModulator23Witness hp.1 hp4 hw
+    · exact h p hp hs hge he hu ho hw
+
+theorem erdos_242_iff_rigid_remaining_after_weighted_pell_transfer :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        Modulator23Obstruction ((23 * p + 1) / 24) → ¬ WeightedPellModulator23Witness p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_modulator23_obstruction]
+  constructor
+  · intro h p hp hs hge he hu ho _
+    exact h p hp hs hge he hu ho
+  · intro h p hp hs hge he hu ho
+    by_cases hw : WeightedPellModulator23Witness p
+    · have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+      exact ES_of_weightedPellModulator23Witness hp.1 hp4 hw
+    · exact h p hp hs hge he hu ho hw
+
+theorem erdos_242_iff_rigid_remaining_after_adaptive_pell :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        Modulator23Obstruction ((23 * p + 1) / 24) → ¬ WeightedPellModulator23Witness p →
+        ¬ AdaptivePellEightWitness p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_after_weighted_pell_transfer]
+  constructor
+  · intro h p hp hs hge he hu ho hw _
+    exact h p hp hs hge he hu ho hw
+  · intro h p hp hs hge he hu ho hw
+    by_cases hn : AdaptivePellEightWitness p
+    · have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+      exact ES_of_adaptivePellEightWitness hp.1 hp4 hn
+    · exact h p hp hs hge he hu ho hw hn
+
+theorem erdos_242_iff_rigid_remaining_after_variable_coefficient_pell :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        Modulator23Obstruction ((23 * p + 1) / 24) → ¬ WeightedPellModulator23Witness p →
+        ¬ AdaptivePellWitness p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_after_adaptive_pell]
+  constructor
+  · intro h p hp hs hge he hu ho hw ha
+    exact h p hp hs hge he hu ho hw (fun h8 => ha (adaptivePellWitness_of_eight h8))
+  · intro h p hp hs hge he hu ho hw _
+    by_cases ha : AdaptivePellWitness p
+    · have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+      exact ES_of_adaptivePellWitness hp.1 hp4 ha
+    · exact h p hp hs hge he hu ho hw ha
+
+theorem erdos_242_iff_rigid_remaining_after_signed_factor_modulator :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ¬ (SmallOffsetED2 p ∨ SmallDualED2 p) → ¬ RestrictedWeightedUOne p →
+        Modulator23Obstruction ((23 * p + 1) / 24) → ¬ WeightedPellModulator23Witness p →
+        ¬ AdaptivePellWitness p → ¬ SignedFactorModulatorWitness p → ES p) := by
+  rw [erdos_242_iff_rigid_remaining_after_variable_coefficient_pell]
+  constructor
+  · intro h p hp hs hge he hu ho hw ha _
+    exact h p hp hs hge he hu ho hw ha
+  · intro h p hp hs hge he hu ho hw ha
+    by_cases hf : SignedFactorModulatorWitness p
+    · have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+      exact ES_of_signedFactorModulatorWitness hp.1 hp4 hf
+    · exact h p hp hs hge he hu ho hw ha hf
+
+/-- The unrestricted signed test, together with ED2, is exhaustive.
+The unresolved step is proving this disjunction for every residual prime. -/
+theorem erdos_242_iff_rigid_remaining_ed2_or_signed :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23 p → 120120 ≤ p →
+        ED2Witness p ∨ SignedFactorModulatorWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_mod17_and19_and23]
+  constructor
+  · intro h p hp hs hge
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with hh | hh | hh | hh | hh | hh <;> omega
+    exact (ES_iff_ED2_or_signedFactorModulatorWitness hp.1 hp4).mp (h p hp hs hge)
+  · intro h p hp hs hge
+    have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with hh | hh | hh | hh | hh | hh <;> omega
+    exact (ES_iff_ED2_or_signedFactorModulatorWitness hp.1 hp4).mpr (h p hp hs hge)
+
+private def extra47Rules : List ResidueRule :=
+  [.unweighted 17 9 611 287, .unweighted 4 3 47 11, .unweighted 3 2 47 15,
+   .unweighted 9 17 611 66, .unweighted 2 3 47 22, .unweighted 2 1 47 23,
+   .unweighted 3 4 47 30, .unweighted 3 1 47 31, .unweighted 1 12 47 35,
+   .unweighted 6 1 47 39, .unweighted 1 6 47 41, .unweighted 1 4 47 43,
+   .unweighted 1 3 47 44, .unweighted 1 2 47 45, .unweighted 1 1 47 46,
+   .weighted 47 1 27 161, .weighted 47 1 7 181]
+
+private theorem extra47Rules_checked :
+    extra47Rules.all (fun w => w.valid && decide (w.period ∣ 2444)) = true := by decide
+
+def mod47LiftMatches (p : ℕ) : Bool := extra47Rules.any (ResidueRule.matches (p % 2444))
+
+def RemainingAfterMod17And19And23And47 (p : ℕ) : Prop :=
+  RemainingAfterMod17And19And23 p ∧ p % 47 ≠ 0 ∧ mod47LiftMatches p = false
+
+/-- The modulo-47 rules are checked constructors, not a further existence hypothesis. -/
+theorem erdos_242_iff_rigid_remaining_through47 :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23And47 p → 120120 ≤ p →
+        ED2Witness p ∨ SignedFactorModulatorWitness p) := by
+  rw [erdos_242_iff_rigid_remaining_ed2_or_signed]
+  constructor
+  · intro h p hp hs hn
+    exact h p hp hs.1 hn
+  · intro h p hp hs hn
+    by_cases hm : mod47LiftMatches p = true
+    · have hp4 : p % 4 = 1 := by rcases hp.2.2.1 with hh | hh | hh | hh | hh | hh <;> omega
+      exact (ES_iff_ED2_or_signedFactorModulatorWitness hp.1 hp4).mp
+        (es_of_checked_rule hp.1 hp4 extra47Rules_checked hm)
+    · exact h p hp ⟨hs, prime_mod_ne_zero_of_lt hp.1 (q := 47) (by decide) (by omega),
+        by simp [hm]⟩ hn
+
+/-- After the modulo-47 sieve and the two proved alternatives, the proper
+weighted witness must in particular escape the dual class on its entire line. -/
+theorem erdos_242_iff_rigid_remaining_through47_shortSide :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23And47 p → 120120 ≤ p →
+        ¬ ED2Witness p → ¬ WeightedUOne p → ShortSideWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_through47]
+  have hp4 {p : ℕ} (hp : RigidPrime p) : p % 4 = 1 := by
+    rcases hp.2.2.1 with h | h | h | h | h | h <;> omega
+  constructor
+  · intro h p hp hs hn hED hUO
+    exact shortSideWeightedModulator_of_rigid_ES hp hED hUO
+      ((ES_iff_ED2_or_signedFactorModulatorWitness hp.1 (hp4 hp)).mpr (h p hp hs hn))
+  · intro h p hp hs hn
+    by_cases hED : ED2Witness p
+    · exact Or.inl hED
+    apply (ES_iff_ED2_or_signedFactorModulatorWitness hp.1 (hp4 hp)).mp
+    by_cases hUO : WeightedUOne p
+    · exact ES_of_weightedUOne hp.1 (hp4 hp) hUO
+    exact ES_of_properWeightedModulator hp.1 (hp4 hp)
+      (properWeightedModulator_of_shortSide (h p hp hs hn hED hUO))
+
+/-- After the two standard alternatives, the exact modulator tests further
+restrict the proper weighted problem. -/
+theorem erdos_242_iff_rigid_remaining_through47_modulators11_23 :
+    (∀ n : ℕ, 2 < n → ∃ x y z : ℕ, 1 ≤ x ∧ x < y ∧ y < z ∧
+      (4 / n : ℚ) = 1 / x + 1 / y + 1 / z) ↔
+      (∀ p : ℕ, RigidPrime p → RemainingAfterMod17And19And23And47 p → 120120 ≤ p →
+        ¬ ED2Witness p → ¬ WeightedUOne p → Modulator11Obstruction ((11*p+1)/12) →
+        Modulator23Obstruction ((23*p+1)/24) → ShortSideWeightedModulator p) := by
+  rw [erdos_242_iff_rigid_remaining_through47_shortSide]
+  constructor
+  · intro h p hp hs hn he hu _ _
+    exact h p hp hs hn he hu
+  · intro h p hp hs hn he hu
+    have hp24 : p % 24 = 1 := by rcases hp.2.2.1 with hh | hh | hh | hh | hh | hh <;> omega
+    have hp4 : p % 4 = 1 := by omega
+    have hm11 : 12*((11*p+1)/12) = 11*p+1 := by omega
+    have hm23 : 24*((23*p+1)/24) = 23*p+1 := by omega
+    by_cases h11 : BaseSignedFactors11 ((11*p+1)/12)
+    · exact shortSideWeightedModulator_of_rigid_ES hp he hu
+        (ES_of_baseSignedFactors11 hp.1 hp4 hm11 h11)
+    by_cases h23 : BaseSignedFactors23 p
+    · exact shortSideWeightedModulator_of_rigid_ES hp he hu (ES_of_baseSignedFactors23 hp.1 hp4 h23)
+    exact h p hp hs hn he hu (modulator11_obstruction_of_no_base hm11 h11)
+      (modulator23_obstruction_of_no_base hm23 h23)
+
+private theorem prime_78771881 : Nat.Prime 78771881 := by
+  apply lucas_primality _ (6 : ZMod 78771881)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 5, 11, 17, 10531] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem prime_7332874402291 : Nat.Prime 7332874402291 := by
+  apply lucas_primality _ (2 : ZMod 7332874402291)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 3, 5, 29, 107, 78771881] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl
+      · norm_num
+      · norm_num
+      · norm_num
+      · norm_num
+      · norm_num
+      · exact prime_78771881
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem prime_122427120455641 : Nat.Prime 122427120455641 := by
+  apply lucas_primality _ (62 : ZMod 122427120455641)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 3, 3, 5, 7, 7, 11, 13, 17, 19, 23, 47, 139] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem modulator11_example_remaining : RemainingAfterMod17And19And23And47 122427120455641 := by
+  refine ⟨remaining_after_mod23_of_one_mod_full_period (by norm_num), by norm_num, ?_⟩
+  have hh : 122427120455641 % 2444 = 1 := by norm_num
+  unfold mod47LiftMatches
+  rw [hh]
+  decide
+
+private theorem modulator11_example_factors : BaseSignedFactors11 112224860417671 := by
+  refine ⟨1861, 2, by decide, ?_, Or.inr ⟨5591, 1, by decide, by decide, ?_, ?_⟩⟩
+  · change ((1861 : ℕ) : ZMod 11) = -pow11 2
+    rw [(ZMod.natCast_eq_natCast_iff _ _ _).mpr (show 1861 ≡ 2 [MOD 11] by decide)]
+    decide
+  · change ((5591 : ℕ) : ZMod 11) = pow11 1
+    rw [(ZMod.natCast_eq_natCast_iff _ _ _).mpr (show 5591 ≡ 3 [MOD 11] by decide)]
+    decide
+  · exact ⟨89*121189, by norm_num⟩
+
+private theorem modulator11_example_obstruction23 : Modulator23Obstruction ((23*122427120455641+1)/24) := by
+  left
+  intro d hd
+  have hh : (23*122427120455641+1)/24 = 2^4*7332874402291 := by norm_num
+  rw [hh] at hd
+  obtain ⟨e, f, he, hf, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  obtain ⟨i, hi, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp he
+  have he' : SquareResidue23 ((2^i : ℕ) : ZMod 23) := by
+    rw [Nat.cast_pow, Nat.cast_ofNat]
+    let z : ZMod 11 := i
+    have hzi : z.val = i := by
+      dsimp [z]
+      rw [ZMod.val_natCast, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨z, by rw [hzi]⟩
+  have hf' : SquareResidue23 (f : ZMod 23) := by
+    rcases prime_7332874402291.eq_one_or_self_of_dvd f hf with rfl | rfl
+    · exact ⟨0, by decide⟩
+    · refine ⟨7, ?_⟩
+      calc
+        ((7332874402291 : ℕ) : ZMod 23) = ((13 : ℕ) : ZMod 23) :=
+          (ZMod.natCast_eq_natCast_iff _ _ _).mpr (by norm_num [Nat.ModEq])
+        _ = _ := by decide
+  rw [Nat.cast_mul]
+  exact square23_mul he' hf'
+
+private def modulator11ExampleFactors : List ℕ := [3, 89, 1861, 5591, 121189]
+
+-- Check the largest prime certificate separately to keep the divisor proof shallow.
+set_option maxRecDepth 16000 in
+private theorem prime_121189 : Nat.Prime 121189 := by norm_num
+
+private theorem modulator11ExampleFactors_prime : ∀ q ∈ modulator11ExampleFactors, Nat.Prime q := by
+  intro q hq
+  simp only [modulator11ExampleFactors, List.mem_cons, List.not_mem_nil, or_false] at hq
+  rcases hq with rfl | rfl | rfl | rfl | rfl
+  · norm_num
+  · norm_num
+  · norm_num
+  · norm_num
+  · exact prime_121189
+
+private theorem modulator11ExampleFactors_checked :
+    (primeSubproducts modulator11ExampleFactors).all (fun x => x%11 != 10) = true := by decide
+
+private theorem modulator11_example_no_single_divisor :
+    ¬ ∃ d : ℕ, d ∣ (11*122427120455641+1)/4 ∧ d%11 = 10 := by
+  rintro ⟨d, hd, hm⟩
+  have hP : modulator11ExampleFactors.prod = (11*122427120455641+1)/4 := by
+    norm_num [modulator11ExampleFactors, List.prod_cons]
+  have hmem := mem_primeSubproducts_of_dvd_prod modulator11ExampleFactors_prime (hP.symm ▸ hd)
+  have hh := List.all_eq_true.mp modulator11ExampleFactors_checked d hmem
+  simp [hm] at hh
+
+/-- This prime survives the fixed sieve. Modulator 11 succeeds with two
+factors, although its single-divisor test and the full modulator 23 fail. -/
+theorem modulator11_separates_from_modulator23 :
+    let p : ℕ := 122427120455641
+    p.Prime ∧ RemainingAfterMod17And19And23And47 p ∧
+      Modulator23Obstruction ((23*p+1)/24) ∧
+      (¬ ∃ d : ℕ, d ∣ (11*p+1)/4 ∧ d%11 = 10) ∧
+      BaseSignedFactors11 ((11*p+1)/12) ∧ ES p := by
+  dsimp only
+  have hp := prime_122427120455641
+  have hm11 : 12*(112224860417671 : ℕ) = 11*122427120455641+1 := by norm_num
+  have hquot : (11*122427120455641+1)/12 = (112224860417671 : ℕ) := by norm_num
+  rw [hquot]
+  exact ⟨hp, modulator11_example_remaining, modulator11_example_obstruction23,
+    modulator11_example_no_single_divisor, modulator11_example_factors,
+    ES_of_baseSignedFactors11 hp (by norm_num) hm11 modulator11_example_factors⟩
+
+/-- In these two classes the quotient `v = (p+r)/188` varies with `p`.
+The norm divisor and the required alignment hold at the same `r`. -/
+theorem mod47_weighted_quadratic {p : ℕ} (hp4 : p % 4 = 1) (hp : 188 < p)
+    (h : p % 47 = 20 ∨ p % 47 = 40) :
+    ∃ v r : ℕ, 1 < v ∧ 0 < r ∧ r < p ∧ (r = 27 ∨ r = 7) ∧
+      p + r = 188 * v ∧ r ∣ p ^ 2 + 4 * 47 * v ^ 2 ∧ 4 * 47 * v ∣ p + r := by
+  have hR : ∃ r : ℕ, (r = 27 ∨ r = 7) ∧ 188 ∣ p + r := by
+    rcases h with h | h
+    · exact ⟨27, Or.inl rfl, (by omega : 188 ∣ p + 27)⟩
+    · exact ⟨7, Or.inr rfl, (by omega : 188 ∣ p + 7)⟩
+  obtain ⟨r, hr, v, hv⟩ := hR
+  have hN : r ∣ 189 := by rcases hr with rfl | rfl <;> decide
+  have hshift : r ∣ (p+r)^2 + 4*47*v^2 := by
+    rw [hv, show (188*v)^2 + 4*47*v^2 = (188*v^2)*189 by ring]
+    exact Dvd.dvd.mul_left hN _
+  have hdiv : r ∣ p^2 + 4*47*v^2 := Nat.modEq_zero_iff_dvd.mp
+    ((quadratic_shift_modEq p r _).symm.trans hshift.modEq_zero_nat)
+  exact ⟨v, r, by omega, by omega, by omega, hr, hv, hdiv, by rw [hv]⟩
+
+/-- These 17 disjoint modulo-47 classes are covered on the `1` fibre of
+old period `2677114440`. They need not be rigid primes. -/
+def mod47CoveredOnOldOne : List ℕ := [5, 11, 15, 19, 20, 22, 23, 30, 31,
+  35, 39, 40, 41, 43, 44, 45, 46]
+
+private theorem mod47_oldOne_table : ∀ k : Fin 47,
+    (1+52*k.val) % 47 ∈ mod47CoveredOnOldOne → mod47LiftMatches (1+52*k.val) = true := by
+  decide
+
+theorem mod47LiftMatches_of_oldOne {p : ℕ} (h : p % 2677114440 = 1)
+    (hc : p % 47 ∈ mod47CoveredOnOldOne) : mod47LiftMatches p = true := by
+  have h52 : p % 52 = 1 := by rw [← Nat.mod_mod_of_dvd p (by decide : 52 ∣ 2677114440), h]
+  let j := p % 2444
+  have hj : j < 2444 := Nat.mod_lt _ (by decide)
+  have hj52 : j % 52 = 1 := (Nat.mod_mod_of_dvd p (by decide : 52 ∣ 2444)).trans h52
+  have hj47 : j % 47 = p % 47 := Nat.mod_mod_of_dvd p (by decide : 47 ∣ 2444)
+  let k : Fin 47 := ⟨j/52, by omega⟩
+  have hk : 1 + 52*k.val = j := by dsimp [k]; omega
+  have hmatch := mod47_oldOne_table k (by rw [hk, hj47]; exact hc)
+  rw [hk] at hmatch
+  simpa only [mod47LiftMatches, j, Nat.mod_mod] using hmatch
+
+private def lift47OldOne (j : ℕ) : ℕ := 1 + 2677114440 * ((10*(j+46)) % 47)
+
+private theorem lift47OldOne_table : ∀ j : Fin 47, j.val ∈ mod47CoveredOnOldOne →
+    (lift47OldOne j.val).Coprime 125824378680 ∧
+      lift47OldOne j.val % 2677114440 = 1 ∧ lift47OldOne j.val % 47 = j.val := by
+  decide
+
+/-- Each new class contains arbitrarily large primes missed by the old
+modular sieve. This is not a claim that they defeat all ED1 or exact-pair tests. -/
+theorem arbitrarily_large_old_survivors_covered_by_mod47 {j : ℕ}
+    (hj : j ∈ mod47CoveredOnOldOne) (N : ℕ) :
+    ∃ p : ℕ, p.Prime ∧ N < p ∧ p % 2677114440 = 1 ∧ p % 47 = j ∧
+      RemainingAfterMod17And19And23 p ∧ mod47LiftMatches p = true ∧ ES p := by
+  have hj47 : j < 47 := by
+    simp only [mod47CoveredOnOldOne, List.mem_cons, List.not_mem_nil, or_false] at hj
+    omega
+  obtain ⟨hcop, hcM, hc47⟩ := lift47OldOne_table ⟨j, hj47⟩ hj
+  have hunit : IsUnit (lift47OldOne j : ZMod 125824378680) :=
+    (ZMod.isUnit_iff_coprime _ _).mpr hcop
+  obtain ⟨p, hpN, hp, hmod⟩ := Nat.forall_exists_prime_gt_and_eq_mod hunit N
+  have hm : p % 125824378680 = lift47OldOne j % 125824378680 :=
+    (ZMod.natCast_eq_natCast_iff _ _ _).mp hmod
+  have hM : p % 2677114440 = 1 := by
+    rw [← Nat.mod_mod_of_dvd p (by decide : 2677114440 ∣ 125824378680), hm,
+      Nat.mod_mod_of_dvd _ (by decide : 2677114440 ∣ 125824378680), hcM]
+  have h47 : p % 47 = j := by
+    rw [← Nat.mod_mod_of_dvd p (by decide : 47 ∣ 125824378680), hm,
+      Nat.mod_mod_of_dvd _ (by decide : 47 ∣ 125824378680), hc47]
+  have he : mod47LiftMatches p = true := mod47LiftMatches_of_oldOne hM (h47.symm ▸ hj)
+  exact ⟨p, hp, hpN, hM, h47, remaining_after_mod23_of_one_mod_full_period hM, he,
+    es_of_checked_rule hp (by omega) extra47Rules_checked he⟩
+
+private theorem moving_four_three_no_unweighted {s r x : ℕ}
+    (hs0 : 0 < s) (hx0 : 0 < x)
+    (hr : 12 + 36 * s + 24 * s ^ 2 < r) (hx : 16 * x + 3 = 3 * s * r) :
+    ¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e * f ∣ x ∧ r ∣ e + f := by
+  suffices h : ∀ e f : ℕ, 0 < e → e ≤ f → e.Coprime f → e * f ∣ x → r ∣ e + f → False by
+    rintro ⟨e, f, he, hf, hc, hd, hs⟩
+    rcases le_total e f with hel | hfl
+    · exact h e f he hel hc hd hs
+    · exact h f e hf hfl hc.symm (by rwa [mul_comm f e]) (by rwa [add_comm f e])
+  intro e f he hef hc hd hs
+  obtain ⟨k, hk⟩ := hs
+  have hf : 0 < f := he.trans_le hef
+  have hk0 : 0 < k := Nat.pos_of_ne_zero fun z => by simp [z] at hk; omega
+  have hre : r ≤ e+f := by
+    rw [hk]
+    exact Nat.le_mul_of_pos_right _ hk0
+  have hrf : r ≤ 2*f := by omega
+  have hefX := Nat.le_of_dvd hx0 hd
+  have heS : e < s := by
+    apply Nat.lt_of_mul_lt_mul_right (a := r)
+    have h1 := Nat.mul_le_mul_left e hre
+    have h2 := Nat.mul_le_mul_left e hef
+    calc
+      e*r ≤ 2*x := by nlinarith only [h1, h2, hefX]
+      _ < s*r := by nlinarith only [hx, Nat.zero_le x]
+  have hbound : 3 * (k+s*e) < f := by
+    have h1 := Nat.mul_lt_mul_of_pos_right (show 12 < r by omega) hk0
+    have h2 := Nat.mul_le_mul_left 2 hrf
+    have h3 := Nat.mul_le_mul_left s heS.le
+    have h4 : 24*s^2 < 2*f := (by omega : 24*s^2 < r).trans_le hrf
+    have h5 : r*k ≤ 2*f := by omega
+    nlinarith only [h1, h3, h4, h5]
+  have hfD : f ∣ x := (Nat.dvd_mul_left f e).trans hd
+  have hrel : 16*k*x + 3*k = 3*s*e + 3*s*f := by
+    calc
+      _ = k*(16*x+3) := by ring
+      _ = 3*s*(e+f) := by rw [hx, hk]; ring
+      _ = _ := by ring
+  have hmod : (3*k) % f = (3*s*e) % f := by
+    have hm := congrArg (fun n : ℕ => n % f) hrel
+    have hA : (16*k*x) % f = 0 := Nat.mod_eq_zero_of_dvd (Dvd.dvd.mul_left hfD _)
+    change (16*k*x+3*k)%f = (3*s*e+3*s*f)%f at hm
+    rw [Nat.add_mod (16*k*x), Nat.add_mod (3*s*e), hA] at hm
+    simpa only [Nat.mul_mod_left, zero_add, add_zero, Nat.mod_mod] using hm
+  rw [Nat.mod_eq_of_lt (by nlinarith only [hbound] : 3*k < f),
+    Nat.mod_eq_of_lt (by nlinarith only [hbound] : 3*s*e < f)] at hmod
+  have hkE : k = s*e := Nat.eq_of_mul_eq_mul_left (by decide : 0 < 3) (by simpa only [mul_assoc] using hmod)
+  have hpos : 1 ≤ r*s := Nat.mul_pos (by omega) hs0
+  have hfe : f = (r*s-1)*e := by
+    have h : (r*s-1)*e + e = (r*s)*e := by
+      calc
+        _ = (r*s-1+1)*e := by ring
+        _ = _ := by rw [Nat.sub_add_cancel hpos]
+    rw [hkE, ← Nat.mul_assoc, ← h] at hk
+    omega
+  have he1 : e = 1 := Nat.dvd_one.mp (hc.dvd_of_dvd_mul_left
+    (show e ∣ f*1 by rw [mul_one, hfe]; exact Nat.dvd_mul_left _ _))
+  rw [he1, mul_one] at hfe
+  obtain ⟨n, hn⟩ := hfD
+  have hrse : r*s = f+1 := by omega
+  have hn' : 16*x = (16*n)*f := by rw [hn]; ring
+  have hz : (16*n)*f = 3*f := by nlinarith only [hx, hn', hrse, show r*s = s*r by ring]
+  have hf' : 16*n = 3 := Nat.eq_of_mul_eq_mul_right hf hz
+  omega
+
+private theorem moving_four_three_no_ed1 {p s t r x : ℕ} (hp : p.Prime)
+    (hs0 : 0 < s) (hx0 : 0 < x)
+    (hr : 12 + 36 * s + 24 * s ^ 2 < r) (hx : 16 * x + 3 = 3 * s * r)
+    (ht : t * r = 4 * p + 3) : ¬ ∃ d : ℕ, d ∣ p * x ∧ r ∣ d + 1 := by
+  rintro ⟨d, hd, hsum⟩
+  obtain ⟨c, e, hcp, hex, hce⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+  have he0 : 0 < e := by
+    by_contra hn
+    have he : e = 0 := Nat.eq_zero_of_not_pos hn
+    exact hx0.ne' (zero_dvd_iff.mp (he ▸ hex))
+  rcases hp.eq_one_or_self_of_dvd c hcp with h | h
+  · rw [h, one_mul] at hce
+    exact moving_four_three_no_unweighted hs0 hx0 hr hx ⟨1, e, by decide, he0,
+      Nat.coprime_one_left e, by simpa using hex, by simpa [← hce, add_comm] using hsum⟩
+  · rw [h] at hce
+    obtain ⟨l, hl⟩ := hsum
+    have hrel : (t*e)*r + 4 = (4*l)*r + 3*e := by
+      have h1 : (t*e)*r = 4*(p*e)+3*e := by
+        calc
+          _ = (t*r)*e := by ring
+          _ = _ := by rw [ht]; ring
+      rw [hce] at hl
+      nlinarith only [h1, congrArg (4 * ·) hl]
+    have hrem : (3*e) % r = 4 := by
+      have hm := congrArg (fun n : ℕ => n % r) hrel.symm
+      change ((4*l)*r+3*e)%r = ((t*e)*r+4)%r at hm
+      rw [Nat.add_mod, Nat.add_mod ((t*e)*r)] at hm
+      simpa only [Nat.mul_mod_left, zero_add, Nat.mod_mod, Nat.mod_eq_of_lt (show 4 < r by omega)] using hm
+    let k := 3*e/r
+    have hk : 3*e = k*r+4 := by
+      have hh := Nat.mod_add_div (3*e) r
+      rw [hrem, Nat.mul_comm r (3*e/r), Nat.add_comm] at hh
+      exact hh.symm
+    have hk0 : 0 < k := by
+      by_contra hn
+      have he : k = 0 := Nat.eq_zero_of_not_pos hn
+      simp only [he, zero_mul, zero_add] at hk
+      omega
+    have hE : (9*s)*e = 16*k*x+3*(k+4*s) := by
+      calc
+        _ = (3*s)*(3*e) := by ring
+        _ = k*(3*s*r)+12*s := by rw [hk]; ring
+        _ = _ := by rw [← hx]; ring
+    have hed : e ∣ 3*(k+4*s) :=
+      (Nat.dvd_add_iff_right (Dvd.dvd.mul_left hex _)).mpr
+        (hE ▸ Nat.dvd_mul_left e (9*s))
+    have hle := Nat.mul_le_mul_left 3 (Nat.le_of_dvd (by positivity : 0 < 3*(k+4*s)) hed)
+    have hbig : 9*(k+4*s) < k*r := by
+      have h1 := Nat.mul_lt_mul_of_pos_left (show 9+36*s < r by omega) hk0
+      have h2 := Nat.mul_le_mul_left (36*s) (show 1 ≤ k by omega)
+      nlinarith only [h1, h2]
+    omega
+
+set_option maxRecDepth 10000 in
+private theorem moving_four_three_from_base {B s b A : ℕ} (hB : 0 < B) (h4B : 4 ∣ B)
+    (hs : 3 < s) (hb4 : b % 4 = 1) (hcop : b.Coprime B)
+    (hb : s*b+1 = (16*(3*s-4))*A) (N : ℕ) :
+    ∃ p a r : ℕ, p.Prime ∧ N < p ∧ p ≡ b [MOD B] ∧ N < a ∧ N < r ∧
+      r < p ∧ r % 4 = 3 ∧ 48*a = p+r ∧ (3*s-4)*r = 4*p+3 ∧
+      s*r = 64*a+1 ∧ r ∣ p^2+36*a ∧ 4*a*3 ∣ p+r ∧
+      (¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e*f ∣ 12*a ∧ r ∣ e+f) ∧
+      (¬ ∃ d : ℕ, d ∣ p*(12*a) ∧ r ∣ d+1) := by
+  let t := 3*s-4
+  let L := B*(16*t)
+  let T := max (64*N+1) (12+36*s+24*s^2)
+  have hs0 : 0 < s := by omega
+  have ht0 : 4 < t := by dsimp [t]; omega
+  have hsT : t+4 = 3*s := by dsimp [t]; omega
+  change s*b+1 = (16*t)*A at hb
+  have hbD : b.Coprime (16*t) := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqb hqD
+    have hqS : q ∣ s*b := hqb.mul_left s
+    have he : q ∣ s*b+1 := by rw [hb]; exact hqD.mul_right _
+    exact hq.not_dvd_one ((Nat.dvd_add_iff_right hqS).mpr he)
+  letI : NeZero L := ⟨(show 0 < L by dsimp [L]; positivity).ne'⟩
+  have hunit : IsUnit (b : ZMod L) := (ZMod.isUnit_iff_coprime _ _).mpr (hcop.mul_right hbD)
+  obtain ⟨p, hP, hp, hpb⟩ := Nat.forall_exists_prime_gt_and_eq_mod hunit (max (max N 3) (t*T))
+  have hpN : N < p := (le_max_left N 3).trans_lt ((le_max_left _ _).trans_lt hP)
+  have hp3 : 3 < p := (le_max_right N 3).trans_lt ((le_max_left _ _).trans_lt hP)
+  have hPT : t*T < p := (le_max_right _ _).trans_lt hP
+  have hm := (ZMod.natCast_eq_natCast_iff p b L).mp hpb
+  have hpm : p ≡ b [MOD B] := hm.of_dvd (Nat.dvd_mul_right B (16*t))
+  have h4p : p % 4 = 1 := (show p % 4 = b % 4 from hpm.of_dvd h4B).trans hb4
+  have hD : 16*t ∣ s*p+1 :=
+    (((hm.of_dvd (Nat.dvd_mul_left (16*t) B)).mul_left s).add_right 1).dvd_iff
+      (dvd_refl (16*t)) |>.mpr ⟨A, hb⟩
+  obtain ⟨a, ha⟩ := hD
+  have hpAt : (48*a)*t = (p*t)+(4*p+3) := by
+    have h1 := congrArg (3 * ·) ha
+    have h2 := congrArg (p * ·) hsT
+    nlinarith only [h1, h2]
+  have hpa : p < 48*a := Nat.lt_of_mul_lt_mul_right (a := t) (by omega)
+  let r := 48*a-p
+  have hR : 48*a = p+r := by dsimp [r]; omega
+  have htr : t*r = 4*p+3 := by
+    rw [hR, Nat.add_mul] at hpAt
+    nlinarith only [hpAt]
+  have hrp : r < p := by
+    by_contra hn
+    have h1 := Nat.mul_le_mul (show 5 ≤ t by omega) (Nat.le_of_not_gt hn)
+    omega
+  have hrT : T < r := by
+    by_contra hn
+    have h1 := Nat.mul_le_mul_left t (Nat.le_of_not_gt hn)
+    omega
+  have hrN64 : 64*N+1 < r := lt_of_le_of_lt (le_max_left _ _) hrT
+  have hrN : N < r := (show N ≤ 64*N+1 by clear * - N; omega).trans_lt hrN64
+  have hr4 : r % 4 = 3 := by omega
+  have hrs : s*r = 64*a+1 := by
+    apply Nat.eq_of_mul_eq_mul_right (show 0 < t by omega)
+    calc
+      (s*r)*t = s*(4*p+3) := by rw [← htr]; ring
+      _ = 4*(s*p)+3*s := by ring
+      _ = 4*(s*p)+(t+4) := by rw [hsT]
+      _ = 4*(s*p+1)+t := by ring
+      _ = (64*a+1)*t := by rw [ha]; ring
+  have hrle : r ≤ s*r := by
+    simpa using Nat.mul_le_mul_right r (show 1 ≤ s from hs0)
+  have haN : N < a := by clear * - hrN64 hrle hrs; omega
+  have hx : 16*(12*a)+3 = 3*s*r := by
+    have h := congrArg (3 * ·) hrs
+    nlinarith only [h]
+  have hx0 : 0 < 12*a := by omega
+  have hr0 : 12+36*s+24*s^2 < r := lt_of_le_of_lt (le_max_right _ _) hrT
+  have hshift : r ∣ (p+r)^2+36*a := by
+    rw [← hR, show (48*a)^2+36*a = (36*a)*(64*a+1) by ring, ← hrs]
+    exact (Nat.dvd_mul_left r s).mul_left _
+  have hnorm : r ∣ p^2+36*a := Nat.modEq_zero_iff_dvd.mp
+    (((Nat.mod_modEq p r).symm.trans (by
+      simpa only [Nat.add_mod_right] using (Nat.mod_modEq (p+r) r))).pow 2 |>.add_right (36*a) |>.trans hshift.modEq_zero_nat)
+  exact ⟨p, a, r, hp, hpN, hpm, haN, hrN, hrp, hr4, hR, htr, hrs, hnorm,
+    ⟨4, by rw [← hR]; ring⟩, moving_four_three_no_unweighted hs0 hx0 hr0 hx,
+    moving_four_three_no_ed1 hp hs0 hx0 hr0 hx htr⟩
+
+set_option maxRecDepth 10000 in
+/-- For an arbitrary prescribed period, the modulator moves beyond that
+period and the coefficient and short offset are unbounded. The local
+exclusions are at this offset only. -/
+theorem arbitrarily_large_moving_four_three {M : ℕ} (hM : 0 < M) (h4M : 4 ∣ M)
+    (N : ℕ) :
+    ∃ p a r : ℕ, p.Prime ∧ N < p ∧ p ≡ 1 [MOD M] ∧ N < a ∧ N < r ∧
+      r < p ∧ r % 4 = 3 ∧ 48*a = p+r ∧ (96*M-7)*r = 4*p+3 ∧
+      (32*M-1)*r = 64*a+1 ∧ r ∣ p^2+36*a ∧ 4*a*3 ∣ p+r ∧
+      (¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e*f ∣ 12*a ∧ r ∣ e+f) ∧
+      (¬ ∃ d : ℕ, d ∣ p*(12*a) ∧ r ∣ d+1) := by
+  let s := 32*M-1
+  let t := 96*M-7
+  let b := 1+M*(768*M-80)
+  -- A reduced CRT class with b = 1 (mod M) and 16t | sb+1.
+  have hb : s*b+1 = (16*t)*(M*(16*M-1)) := by
+    dsimp only [s, t, b]
+    zify [show 1 ≤ 32*M by omega, show 7 ≤ 96*M by omega,
+      show 80 ≤ 768*M by omega, show 1 ≤ 16*M by omega]
+    ring
+  have hbM : b.Coprime M := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqb hqM
+    have hm : q ∣ M*(768*M-80) := hqM.mul_right _
+    exact hq.not_dvd_one ((Nat.dvd_add_iff_left hm).mpr hqb)
+  have htb : 3*s-4 = t := by dsimp [s,t]; omega
+  have hb4 : b % 4 = 1 := by
+    have hMd := h4M.mul_right (768*M-80)
+    have hz := Nat.mod_eq_zero_of_dvd hMd
+    dsimp only [b]; omega
+  obtain ⟨p, a, r, hp, hpN, hpb, haN, hrN, hrp, hr4, hR, htr, hrs, hnorm, hdiv, hu, he⟩ :=
+    moving_four_three_from_base hM h4M (show 3 < s by dsimp [s]; omega) hb4 hbM
+      (show s*b+1 = (16*(3*s-4))*(M*(16*M-1)) by rwa [htb]) N
+  have hpb1 : b ≡ 1 [MOD M] := by
+    have hd : M ∣ M*(768*M-80) := Nat.dvd_mul_right _ _
+    simpa only [b, add_zero] using hd.modEq_zero_nat.add_left 1
+  exact ⟨p, a, r, hp, hpN, hpb.trans hpb1, haN, hrN, hrp, hr4, hR,
+    (by change t*r = 4*p+3; simpa only [htb] using htr), hrs, hnorm, hdiv, hu, he⟩
+
+/-- The raw weighted `(4,3)` data transfer to ED2 when the first
+congruence forces the dual divisor to be `-1 mod 48`. -/
+theorem ED2Witness_of_four_three_aligned {p r : ℕ}
+    (h : r ∣ 4*p+3) (hr : 48 ∣ r+1) : ED2Witness p := by
+  obtain ⟨a, ha⟩ := hr
+  have ha0 : 0 < a := Nat.pos_of_ne_zero (fun e => by rw [e, mul_zero] at ha; omega)
+  have he : 4*a*3*4 = r+1 := by rw [ha]; ring
+  have hD : 4*a*3*4-1 = r := by omega
+  have hc : r.Coprime 4 := (Nat.coprime_add_self_right.mpr (Nat.coprime_one_right r)).of_dvd_right
+    ⟨12*a, by rw [add_comm, ← he]; ring⟩
+  refine ⟨a, 3, 4, ha0, by decide, by decide, ?_⟩
+  rw [hD]
+  apply hc.dvd_of_dvd_mul_left
+  have hE : 4*(p+4*a*3^2) = (4*p+3)+3*r := by
+    have hh := congrArg (3 * ·) he
+    nlinarith only [hh]
+  rw [hE]
+  exact h.add (Nat.dvd_mul_left r 3)
+
+/-- The earlier full-period progression is already in ED2, even though
+its weighted offset has no local unweighted pair. -/
+theorem ED2Witness_of_moving_four_three_on_48 {p a r : ℕ} (hp : p % 48 = 1)
+    (hx : 48*a = p+r) (h : r ∣ 4*p+3) : ED2Witness p := by
+  exact ED2Witness_of_four_three_aligned h (by omega)
+
+/-- At a fixed divisor of `4p+3`, changing the pair of positive dual
+factors cannot evade the `-1 mod 48` requirement. -/
+theorem four_three_dual_at_offset_iff {p r : ℕ} (hr : r % 4 = 3) (hr3 : 3 < r)
+    (h : r ∣ 4*p+3) :
+    (∃ u t : ℕ, 0 < u ∧ 0 < t ∧ 4*u*t ∣ r+1 ∧ r ∣ p*t+u) ↔ 48 ∣ r+1 := by
+  refine ⟨?_, fun h48 => ⟨3, 4, by decide, by decide, h48, by simpa only [mul_comm p 4] using h⟩⟩
+  rintro ⟨u, t, hu, ht, huv, hd⟩
+  have hr0 : 0 < r := by omega
+  have hbd := Nat.le_of_dvd (show 0 < r+1 by omega) huv
+  have hu4 : 4*u ≤ r+1 := (Nat.le_mul_of_pos_right _ ht).trans hbd
+  have ht4 : 4*t ≤ r+1 := by
+    have he := Nat.le_mul_of_pos_right (4*t) hu
+    rw [show 4*t*u = 4*u*t by ring] at he
+    exact he.trans hbd
+  have hm : (4*u)%r = (3*t)%r := by
+    have hE : 4*(p*t+u)+3*t = (4*p+3)*t+4*u := by ring
+    have hzA := Nat.mod_eq_zero_of_dvd (hd.mul_left 4)
+    have hzB := Nat.mod_eq_zero_of_dvd (h.mul_right t)
+    have he := congrArg (fun n : ℕ => n%r) hE
+    change (4*(p*t+u)+3*t)%r = ((4*p+3)*t+4*u)%r at he
+    rw [Nat.add_mod (4*(p*t+u)), Nat.add_mod ((4*p+3)*t), hzA, hzB,
+      zero_add, zero_add, Nat.mod_mod, Nat.mod_mod] at he
+    exact he.symm
+  have ht3 : 3*t < r := by omega
+  rw [Nat.mod_eq_of_lt ht3] at hm
+  have hult : 4*u < r := by
+    by_contra hn
+    have he : 4*u = r+1 := by omega
+    rw [he, Nat.add_mod, Nat.mod_self, zero_add, Nat.mod_mod,
+      Nat.mod_eq_of_lt (show 1 < r by omega)] at hm
+    omega
+  rw [Nat.mod_eq_of_lt hult] at hm
+  let k := t/4
+  have htK : t = 4*k := by dsimp [k]; omega
+  have huK : u = 3*k := by rw [htK] at hm; omega
+  have h48 : 48 ∣ 4*u*t := ⟨k*k, by rw [htK, huK]; ring⟩
+  exact h48.trans huv
+
+/-- The moving construction also passes the complete current modular
+sieve, and its quadratic perturbation has a squarefree representative.
+Passing that sieve does not assert `RigidPrime`. -/
+theorem arbitrarily_large_moving_four_three_through47 (N : ℕ) :
+    ∃ p a r b v : ℕ, p.Prime ∧ N < p ∧ RemainingAfterMod17And19And23And47 p ∧
+      N < a ∧ N < r ∧ r < p ∧ 0 < b ∧ Squarefree b ∧ 1 < v ∧ b*v^2 = 9*a ∧
+      r ∣ p^2+4*b*v^2 ∧ 4*b*v ∣ p+r ∧
+      (¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e*f ∣ 12*a ∧ r ∣ e+f) ∧
+      (¬ ∃ d : ℕ, d ∣ p*(12*a) ∧ r ∣ d+1) ∧ ES p := by
+  obtain ⟨p, a, r, hp, hpN, hM, haN, hrN, hrp, hr4, hR, htr, _, hnorm, hdiv, hu, he⟩ :=
+    arbitrarily_large_moving_four_three (M := 125824378680) (by norm_num)
+      ⟨31456094670, by rfl⟩ N
+  have hold : p % 2677114440 = 1 :=
+    hM.of_dvd (show 2677114440 ∣ 125824378680 from ⟨47, by rfl⟩)
+  have h47 : p % 47 = 1 :=
+    hM.of_dvd (show 47 ∣ 125824378680 from ⟨2677114440, by rfl⟩)
+  have h2444 : p % 2444 = 1 :=
+    hM.of_dvd (show 2444 ∣ 125824378680 from ⟨51482970, by rfl⟩)
+  have hmf : mod47LiftMatches p = false := by
+    unfold mod47LiftMatches
+    rw [h2444]
+    decide
+  have hNorm' : r ∣ p^2+4*a*3^2 := by rw [show 4*a*3^2 = 36*a by ring]; exact hnorm
+  obtain ⟨b, v, hb, hbSq, hv, hvE, hNormB, hMB⟩ := weighted_quadratic_squarefree_normalization
+    (Nat.zero_lt_of_lt haN) (show 1 < (3 : ℕ) by decide) hNorm' hdiv
+  have hsum : r ∣ p*4+3 := ⟨96*125824378680-7, by rw [mul_comm r, htr]; ring⟩
+  have hes := es_divisor_pair p r (12*a) (p*4) 3 hp.pos (Nat.zero_lt_of_lt hrN) (by
+    calc
+      4*(12*a) = 48*a := by ring
+      _ = p+r := hR) (Nat.mul_pos hp.pos (by decide)) (by decide)
+    (show p*4 ∣ p*(12*a) from ⟨3*a, by ring⟩)
+    (show (3 : ℕ) ∣ p*(12*a) from ⟨4*p*a, by ring⟩) hsum
+  exact ⟨p, a, r, b, v, hp, hpN,
+    ⟨remaining_after_mod23_of_one_mod_full_period hold, by rw [h47]; decide, hmf⟩,
+    haN, hrN, hrp, hb, hbSq, hv, by rw [hvE]; ring, hNormB, hMB, hu, he, hes⟩
+
+/-- The odd lift of the full sieve period keeps the weighted construction
+but rules out all dual factor pairs at each of its two displayed divisors.
+This does not assert failure of ED2 at other divisors. -/
+theorem arbitrarily_large_moving_four_three_odd_lift (N : ℕ) :
+    ∃ p a r b v : ℕ, p.Prime ∧ N < p ∧ RemainingAfterMod17And19And23And47 p ∧
+      p % 48 = 25 ∧ N < a ∧ N < r ∧ r < p ∧ r % 48 = 23 ∧
+      0 < b ∧ Squarefree b ∧ 1 < v ∧ b*v^2 = 9*a ∧
+      r ∣ p^2+4*b*v^2 ∧ 4*b*v ∣ p+r ∧
+      (¬ ∃ e f : ℕ, 0 < e ∧ 0 < f ∧ e.Coprime f ∧ e*f ∣ 12*a ∧ r ∣ e+f) ∧
+      (¬ ∃ d : ℕ, d ∣ p*(12*a) ∧ r ∣ d+1) ∧
+      113*r = 4*p+3 ∧
+      (∀ d : ℕ, (d = r ∨ d = 113) →
+        ¬ ∃ u t : ℕ, 0 < u ∧ 0 < t ∧ 4*u*t ∣ d+1 ∧ d ∣ p*t+u) ∧ ES p := by
+  -- The base is the lift 1 + M (mod 2M) with the extra denominator conditions.
+  obtain ⟨p, a, r, hp, hpN, hM, haN, hrN, hrp, hr4, hR, htr, _, hnorm, hdiv, hu, he⟩ :=
+    moving_four_three_from_base (B := 251648757360) (s := 39)
+      (b := 22522563783721) (A := 485829639140)
+      (by norm_num) ⟨62912189340, by rfl⟩ (by norm_num) (by norm_num)
+      (by norm_num [Nat.coprime_iff_gcd_eq_one]) (by norm_num) (max N 3)
+  have hold : p % 2677114440 = 1 := (show p % 2677114440 =
+    22522563783721 % 2677114440 from hM.of_dvd ⟨94, by rfl⟩).trans (by rfl)
+  have h47 : p % 47 = 1 := (show p % 47 = 22522563783721 % 47 from
+    hM.of_dvd ⟨5354228880, by rfl⟩).trans (by rfl)
+  have h2444 : p % 2444 = 1 := (show p % 2444 = 22522563783721 % 2444 from
+    hM.of_dvd ⟨102965940, by rfl⟩).trans (by rfl)
+  have h48 : p % 48 = 25 := (show p % 48 = 22522563783721 % 48 from
+    hM.of_dvd ⟨5242682445, by rfl⟩).trans (by rfl)
+  have hr48 : r % 48 = 23 := by clear * - h48 hR; omega
+  have hmf : mod47LiftMatches p = false := by unfold mod47LiftMatches; rw [h2444]; decide
+  have ht : 113*r = 4*p+3 := htr
+  have hsum : r ∣ p*4+3 := ⟨113, by rw [mul_comm r, ht]; ring⟩
+  have hdual : ∀ d : ℕ, (d = r ∨ d = 113) →
+      ¬ ∃ u t : ℕ, 0 < u ∧ 0 < t ∧ 4*u*t ∣ d+1 ∧ d ∣ p*t+u := by
+    rintro d (rfl | rfl)
+    · intro hd
+      have hz := (four_three_dual_at_offset_iff hr4 ((le_max_right _ _).trans_lt hrN)
+        (by simpa only [mul_comm p 4] using hsum)).mp hd
+      have hh := Nat.mod_eq_zero_of_dvd hz
+      clear * - hh hr48
+      omega
+    · rintro ⟨u, t, _, _, hdt, _⟩
+      have h4 : 4 ∣ 4*u*t := ⟨u*t, by ring⟩
+      exact (by decide : ¬ (4 : ℕ) ∣ 113+1) (h4.trans hdt)
+  have hNorm' : r ∣ p^2+4*a*3^2 := by rw [show 4*a*3^2 = 36*a by ring]; exact hnorm
+  have ha0 := Nat.zero_lt_of_lt haN
+  obtain ⟨b, v, hb, hbSq, hv, hvE, hNormB, hMB⟩ := weighted_quadratic_squarefree_normalization
+    ha0 (show 1 < (3 : ℕ) by decide) hNorm' hdiv
+  have hes := es_divisor_pair p r (12*a) (p*4) 3 hp.pos (Nat.zero_lt_of_lt hrN) (by
+    calc
+      4*(12*a) = 48*a := by ring
+      _ = p+r := hR) (Nat.mul_pos hp.pos (by decide)) (by decide)
+    (show p*4 ∣ p*(12*a) from ⟨3*a, by ring⟩)
+    (show (3 : ℕ) ∣ p*(12*a) from ⟨4*p*a, by ring⟩) hsum
+  exact ⟨p, a, r, b, v, hp, (le_max_left _ _).trans_lt hpN,
+    ⟨remaining_after_mod23_of_one_mod_full_period hold, by rw [h47]; decide, hmf⟩,
+    h48, (le_max_left _ _).trans_lt haN, (le_max_left _ _).trans_lt hrN, hrp, hr48,
+    hb, hbSq, hv, by rw [hvE]; ring, hNormB, hMB, hu, he, ht, hdual, hes⟩
+
+private theorem prime_77809931 : Nat.Prime 77809931 := by
+  apply lucas_primality _ (2 : ZMod 77809931)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 5, 11, 337, 2099] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem prime_466859587 : Nat.Prime 466859587 := by
+  apply lucas_primality _ (3 : ZMod 466859587)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 3, 77809931] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl
+      · decide
+      · decide
+      · exact prime_77809931
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem prime_545291997617 : Nat.Prime 545291997617 := by
+  apply lucas_primality _ (3 : ZMod 545291997617)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 2, 73, 466859587] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl
+      · decide
+      · decide
+      · exact prime_466859587
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl <;> reduce_mod_char <;> decide
+
+private theorem prime_107831492528761 : Nat.Prime 107831492528761 := by
+  apply lucas_primality _ (59 : ZMod 107831492528761)
+  · reduce_mod_char
+  · intro q hq hd
+    change q ∣ ([2, 2, 2, 3, 3, 5, 7, 11, 13, 17, 19, 23, 47, 857] : List ℕ).prod at hd
+    obtain ⟨a, ha, hqa⟩ := ((Nat.prime_iff.mp hq).dvd_prod_iff).mp hd
+    have haP : a.Prime := by
+      simp at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
+    have he : q = a := (haP.eq_one_or_self_of_dvd q hqa).resolve_left hq.ne_one
+    subst q
+    simp at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      reduce_mod_char <;> decide
+
+set_option maxRecDepth 12000 in
+/-- The prime sample is missed by the complete dual search restricted to
+all divisors of `4*p+3`, not just by the two displayed divisors. -/
+theorem four_three_all_dual_divisors_miss_example :
+    let p : ℕ := 107831492528761
+    p.Prime ∧ WeightedQuadraticWitness p ∧
+      ¬ ∃ d u t : ℕ, d ∣ 4*p+3 ∧ 0 < u ∧ 0 < t ∧ 4*u*t ∣ d+1 ∧ d ∣ p*t+u := by
+  dsimp only
+  refine ⟨prime_107831492528761, ⟨2326011177335, 3, 3817043983319, by decide,
+    by decide, by decide, by decide, ?_, ?_⟩, ?_⟩
+  · exact ⟨(107831492528761^2+4*2326011177335*3^2)/3817043983319, by rfl⟩
+  · exact ⟨4, by rfl⟩
+  rintro ⟨d, u, t, hd, hu, ht, hA, hB⟩
+  have hres : d % 48 = 1 ∨ d % 48 = 7 ∨ d % 48 = 17 ∨ d % 48 = 23 := by
+    have hn : 4*107831492528761+3 = 7*(113*545291997617) := by norm_num
+    rw [hn] at hd
+    obtain ⟨a, b, ha, hb, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hd
+    obtain ⟨c, e, hc, he, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul hb
+    rcases (show Nat.Prime 7 by decide).eq_one_or_self_of_dvd a ha with rfl | rfl <;>
+      rcases (show Nat.Prime 113 by norm_num).eq_one_or_self_of_dvd c hc with rfl | rfl <;>
+      rcases prime_545291997617.eq_one_or_self_of_dvd e he with rfl | rfl <;> decide
+  have h4 : 4 ∣ d+1 := (show 4 ∣ 4*u*t from ⟨u*t, by ring⟩).trans hA
+  have hmod := Nat.mod_eq_zero_of_dvd h4
+  have hd4 : d%4 = 3 := by omega
+  have hd3 : 3 < d := by omega
+  have h48 := (four_three_dual_at_offset_iff hd4 hd3 hd).mp ⟨u, t, hu, ht, hA, hB⟩
+  have hh := Nat.mod_eq_zero_of_dvd h48
+  clear * - hh hres
+  omega
+
 theorem ES_of_smallRSide {p r : ℕ} (hp : p.Prime) (hp4 : p % 4 = 1)
     (h : SmallRSide p r) : ES p :=
   ES_of_weightedUOne hp hp4 (weightedUOne_of_smallRSide h)
@@ -8102,6 +13955,7 @@ theorem erdos_242_of_small_side_cover
 #print axioms erdos_242_iff_rigid_template
 #print axioms jacobi_cofactor_transport
 #print axioms exists_small_prime_nonresidue
+#print axioms three_adaptive_nonresidue_coefficients
 #print axioms exists_dyadic_nonresidue_offset
 #print axioms dyadic_nonresidue_weighted_iff
 #print axioms rigidPrime_no_dyadic_nonresidue_weighted
@@ -8164,12 +14018,23 @@ theorem erdos_242_of_small_side_cover
 #print axioms shift24_restrictions_compatible
 #print axioms ED2Witness_short_moduli
 #print axioms ed2_iff_small_side
+#print axioms ED2Witness_of_dual_factors
+#print axioms dual_on_linear_slice_iff
+#print axioms weighted_line_factorial_escape
+#print axioms erdos_242_iff_rigid_remaining_through47_shortSide
+#print axioms ES_of_baseSignedFactors11
+#print axioms modulator11_no_pair_iff_obstruction
+#print axioms erdos_242_iff_rigid_remaining_through47_modulators11_23
+#print axioms modulator11_separates_from_modulator23
 #print axioms ES_iff_weighted_short_offset_of_not_ED2
 #print axioms rigid_weighted_composite_odd_part
 #print axioms erdos_242_iff_rigid_remaining_weighted_composite
 #print axioms rigid_weighted_short_iff_quadratic
+#print axioms least_nonresidue_coefficient_counterexample
 #print axioms weighted_quadratic_complement
 #print axioms weighted_quadratic_nonresidue_bound
+#print axioms residual_one_mod_840_nearby_prime_character
+#print axioms residual_one_mod_840_weighted_coefficient_escapes
 #print axioms hard_primes_force_large_weighted_quadratic_coefficient_prime
 #print axioms erdos_242_iff_rigid_remaining_weighted_quadratic
 #print axioms rigid_weighted_short_iff_perturbation
@@ -8203,9 +14068,12 @@ theorem erdos_242_of_small_side_cover
 #print axioms weighted_short_side
 #print axioms weighted_short_coefficient_prime
 #print axioms weighted_upper_offset_gap
+#print axioms weighted_upper_offset_quadratic_gap
 #print axioms hard_primes_exclude_weighted_upper_offsets
 #print axioms weighted_coefficient_prime_of_predecessor_modulator
 #print axioms weighted_short_no_square_predecessor
+#print axioms weighted_modulator_no_predecessor_square_product
+#print axioms adaptivePellWitness_iff_gcdCandidate_off_predecessor_square
 #print axioms shortSideWeightedModulator_of_rigid_ES
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_short_side
 #print axioms erdos_242_iff_rigid_remaining_mod17_and19_two_short_sides
@@ -8221,6 +14089,90 @@ theorem erdos_242_of_small_side_cover
 #print axioms weighted_quadratic_strip_factor
 #print axioms primeFactors_length_lt_totient_of_no_unit_factor
 #print axioms erdos_242_iff_rigid_remaining_irredundant_quadratic
+#print axioms ES_of_shiftedSquareWitness
+#print axioms short_weighted_of_23_divisor
+#print axioms ES_of_23_divisor
+#print axioms ES_of_signedFactors23
+#print axioms signedExponentSums_eq_univ
+#print axioms ES_of_signedFactorModulatorWitness
+#print axioms signedFactorModulator_on_23_pell_miss
+#print axioms erdos_242_iff_rigid_remaining_after_signed_factor_modulator
+#print axioms signedFactorModulatorWitness_iff_weighted_pair
+#print axioms ES_iff_ED2_or_signedFactorModulatorWitness
+#print axioms erdos_242_iff_rigid_remaining_ed2_or_signed
+#print axioms erdos_242_iff_rigid_remaining_through47
+#print axioms mod47_weighted_quadratic
+#print axioms arbitrarily_large_old_survivors_covered_by_mod47
+#print axioms arbitrarily_large_moving_four_three
+#print axioms arbitrarily_large_moving_four_three_through47
+#print axioms ED2Witness_of_moving_four_three_on_48
+#print axioms four_three_dual_at_offset_iff
+#print axioms arbitrarily_large_moving_four_three_odd_lift
+#print axioms four_three_all_dual_divisors_miss_example
+#print axioms erdos_242_composite_lt_block_square
+#print axioms exceptional_integer_hard840
+#print axioms exceptional_integer_count_bound_840
+#print axioms exceptional_integer_density_zero
+#print axioms rigidPrimeAbelWeight_eventually_lt
+#print axioms rigidPrimeTruncatedLogWeight_eventually_lt
+#print axioms allPrimeAbelWeight_tendsto_one
+#print axioms rigidPrimeAbelRelative_eventually_lt
+#print axioms rigidPrimeReciprocalWeight_eventually_lt
+#print axioms log_log_le_two_allPrimeReciprocalWeight
+#print axioms rigidPrimeHarmonicRelative_eventually_lt
+#print axioms ES_of_baseSignedFactors23
+#print axioms modulator23_obstruction_of_no_base
+#print axioms modulator23_no_pair_iff_obstruction
+#print axioms baseSignedFactors23_of_square_root_nonresidue
+#print axioms modulator23_square_no_pair_iff
+#print axioms pell_modulator23_factorization
+#print axioms pell_modulator_factorization
+#print axioms weighted_modulator_multiplier_bound
+#print axioms weighted_modulator_coordinates_and_cap
+#print axioms rigid_weighted_modulator_cap
+#print axioms rigid_adaptivePellWitness_iff_tight_modulator_window
+#print axioms weightedPellModulator23Witness_iff_bounded
+#print axioms direct_pell_modulator23_search_bound
+#print axioms weightedPellModulator23Witness_iff_squarefree_coefficient
+#print axioms weightedPellModulator23_misses_176401
+#print axioms exists_modulator_seed_eight_square
+#print axioms adaptive_modulator_seed_iff
+#print axioms adaptive_modulator_seed_roots
+#print axioms adaptivePellWitness_iff_bounded
+#print axioms adaptivePellWitness_iff_gcdCandidate
+#print axioms adaptivePellGcdCandidate_small_seed_of_squarefree
+#print axioms adaptivePell_on_two_pell_misses
+#print axioms erdos_242_iff_rigid_remaining_after_variable_coefficient_pell
+#print axioms ES_of_adaptivePellEightWitness
+#print axioms adaptivePellEight_on_23_pell_miss
+#print axioms erdos_242_iff_rigid_remaining_after_adaptive_pell
+#print axioms arbitrarily_large_factorable_pell_modulators23
+#print axioms pell_whole_blocks_miss_above
+#print axioms pell_prime_blocks_no_pair_above
+#print axioms pell_lift_same_residue
+#print axioms pell_lift_preserves_internal_factors
+#print axioms pell_blocks_with_many_large_prime_factors
+#print axioms prime_pell_modulators23_with_many_large_prime_factors
+#print axioms ES_of_pellModulator23Witness
+#print axioms ES_of_weightedPellModulator23Witness
+#print axioms pellModulator23_on_modular_survivor
+#print axioms weightedPellModulator23_on_nonsquare_survivor
+#print axioms erdos_242_iff_rigid_remaining_after_pell_transfer
+#print axioms erdos_242_iff_rigid_remaining_after_weighted_pell_transfer
+#print axioms modulator23_reused_pair_forces_modulator
+#print axioms modulator23_obstruction_blocks_reused_pairs
+#print axioms finite_modulator_evasion_of_primeOneLinearForms
+#print axioms erdos_242_iff_rigid_remaining_modulator23_obstruction
+#print axioms baseSignedFactors23_without_unit_at_23
+#print axioms signedFactors23_without_23_divisor
+#print axioms erdos_242_iff_rigid_remaining_after_23_factors
+#print axioms no_23_unweighted_at_offset
+#print axioms no_23_ED1_at_offset
+#print axioms arbitrarily_large_primes_with_23_weighted_only
+#print axioms arbitrarily_large_primes_with_23_divisor_above
+#print axioms remaining_after_mod23_of_one_mod_full_period
+#print axioms rigidPrime_excludes_small_shifted_squares
+#print axioms erdos_242_iff_rigid_remaining_shifted_square
 #print axioms ResidueRule.weighted_inverse_valid
 #print axioms ResidueRule.unweighted_inverse_valid
 #print axioms ResidueRule.character_of_matches
