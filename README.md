@@ -1,8 +1,10 @@
-# Erdős–Straus Conjecture: Lean 4 Formalization
+# Erdős–Straus Conjecture: Lean 4 Reductions and Partial Results
 
 **English** · [简体中文](README.zh-CN.md)
 
-This fork formalizes reductions, congruence sieves, and divisor certificates for the Erdős–Straus conjecture. The conjecture asks whether every integer $n \ge 2$ admits positive integers $x,y,z$ with
+This fork formalizes reductions, congruence sieves, and divisor certificates. **It does not prove the full conjecture.**
+
+The conjecture asks whether every integer $n \ge 2$ admits positive integers $x,y,z$ with
 
 $$
 \frac{4}{n} = \frac{1}{x} + \frac{1}{y} + \frac{1}{z}.
