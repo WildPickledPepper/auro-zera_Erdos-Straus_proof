@@ -8,7 +8,11 @@ $$
 \frac{4}{n} = \frac{1}{x} + \frac{1}{y} + \frac{1}{z}.
 $$
 
-For example, $4/5 = 1/2 + 1/4 + 1/20$.
+For example:
+
+$$
+\frac{4}{5} = \frac{1}{2} + \frac{1}{4} + \frac{1}{20}.
+$$
 
 ## What Lean Checks
 
